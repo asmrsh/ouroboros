@@ -17,17 +17,23 @@
 .equ SOLV_MAX_STEPS,    40
 .equ MAX_ARCHIVE,       64
 
-# UMG opcodes (4-bit op, 0..14):
+# UMG opcodes (4-bit op, 0..15):
 #  0=NOP, 1=MOV, 2=XOR, 3=AND, 4=OR, 5=ADD, 6=SUB, 7=NOT,
-#  8=SHL, 9=SHR, 10=XOR_IMM, 11=ADD_IMM, 12=ROR, 13=MUL, 14=MAX
+#  8=SHL, 9=SHR, 10=XOR_IMM, 11=ADD_IMM, 12=ROR, 13=MUL, 14=MAX,
+#  15=CAL (invoke previously JIT-compiled native x86_64 concept in Archive!)
+
+.equ NN_IN,             8
+.equ NN_HID,            16
+.equ NN_OUT,            16
 
 .section .rodata
-ou_ver:        .ascii "ouroboros 0.1.0 (x86_64-linux-gas, hotplug+jit self-modifying adversarial RL)\n"
+ou_ver:        .ascii "ouroboros 0.2.0 (x86_64-linux-gas, neural-guided hotplug+jit self-modifying RL)\n"
 .equ ou_ver_len, . - ou_ver
 ou_help:
     .ascii "Usage: ouroboros [--gens N] [--seed S] [--version] [--help]\n"
-    .ascii "  Pure x86_64 assembly adversarial Proposer/Solver co-evolution.\n"
-    .ascii "  Compiles discovered genomes via `jit` and rewrites live `.text` via `hotplug`.\n"
+    .ascii "  Pure x86_64 assembly neural-guided adversarial Proposer/Solver co-evolution.\n"
+    .ascii "  Compiles discovered genomes via `jit`, composes them via OP_CALL, and\n"
+    .ascii "  rewrites live `.text` in-place via `hotplug`.\n"
 .equ ou_help_len, . - ou_help
 
 ou_f_ver1:     .asciz "--version"
@@ -37,7 +43,7 @@ ou_f_help2:    .asciz "-h"
 ou_f_gens:     .asciz "--gens"
 ou_f_seed:     .asciz "--seed"
 
-ou_banner:     .ascii "=== ouroboros v0.1.0 | pure x86_64 self-modifying adversarial RL (CPU) ===\n"
+ou_banner:     .ascii "=== ouroboros v0.2.0 | pure x86_64 neural-guided self-modifying RL (CPU) ===\n"
 .equ ou_banner_len, . - ou_banner
 ou_gen_pre:    .asciz "[gen "
 ou_gen_mid1:   .asciz "] zpd="
@@ -46,21 +52,25 @@ ou_gen_mid3:   .asciz " | loss="
 ou_gen_mid4:   .asciz " steps="
 ou_gen_hp:     .asciz " | HOTPLUG #"
 ou_gen_jit:    .asciz " jit="
-ou_gen_ver:    .asciz "B verified=OK | "
+ou_gen_dep:    .asciz "B depth="
+ou_gen_nnw:    .asciz " nn_w="
+ou_gen_ver:    .asciz " verified=OK | "
 ou_gen_miss:   .asciz " | Frontier (unsolved)\n"
 ou_sum_1:      .asciz "=== Summary: gens="
 ou_sum_2:      .asciz " hotplug_rewrites="
 ou_sum_3:      .asciz " concepts="
-ou_sum_4:      .asciz " evals="
-ou_sum_5:      .asciz " elapsed="
-ou_sum_6:      .asciz " ms ===\n"
+ou_sum_4:      .asciz " max_depth="
+ou_sum_5:      .asciz " nn_updates="
+ou_sum_6:      .asciz " evals="
+ou_sum_7:      .asciz " elapsed="
+ou_sum_8:      .asciz " ms ===\n"
 ou_nl:         .asciz "\n"
 ou_sp:         .asciz " "
 ou_hex:        .ascii "0123456789abcdef"
 
-# 4-char padded opcode mnemonics (15 * 4 = 60 bytes)
+# 4-char padded opcode mnemonics (16 * 4 = 64 bytes)
 ou_op_names:
-    .ascii "NOP MOV XOR AND OR  ADD SUB NOT SHL SHR XOI ADI ROR MUL MAX "
+    .ascii "NOP MOV XOR AND OR  ADD SUB NOT SHL SHR XOI ADI ROR MUL MAX CAL "
 
 # 8 diverse 64-bit probe inputs (bootstrap sensory probes)
 .align 8
@@ -86,7 +96,11 @@ ou_gens:           .skip 8
 ou_total_evals:    .skip 8
 ou_hotplug_cnt:    .skip 8
 ou_archive_cnt:    .skip 8
+ou_max_depth:      .skip 8
+ou_nn_updates:     .skip 8
 ou_cur_jit:        .skip 8
+ou_cur_jit_owned:  .skip 8          # 1 if ou_cur_jit is NOT stored in archive_jits
+ou_cur_fn:         .skip 8
 ou_hook_slot:      .skip 64          # hotplug_hook restore slot
 
 ou_prop_genome:    .skip 32          # current Proposer challenge genome
@@ -100,6 +114,19 @@ ou_solv_cand:      .skip 32          # scratch Solver mutant
 
 ou_archive_sigs:   .skip 512         # 64 * u64 FNV-1a fingerprints
 ou_archive_gens:   .skip 2048        # 64 * 32B mastered genomes
+ou_archive_fns:    .skip 512         # 64 * fn_ptr (permanent native x86_64 JIT concepts!)
+ou_archive_jits:   .skip 512         # 64 * jit_buf (freed cleanly on exit)
+ou_archive_depths: .skip 512         # 64 * u64 hierarchical bootstrap depth
+
+# Pure-ASM 2-Layer Neural Policy Network (fixed-point int32, zero float, zero libc)
+# Architecture: 8-dim probe features -> 16 ReLU hidden -> 16 opcode logits (0..15 incl. OP_CALL)
+ou_nn_feat:        .skip 32          # 8 * int32
+ou_nn_hid:         .skip 64          # 16 * int32
+ou_nn_logits:      .skip 64          # 16 * int32
+ou_nn_probs:       .skip 64          # 16 * int32 (clamped positive sampling weights)
+ou_nn_w1:          .skip 512         # 8 * 16 * int32
+ou_nn_w2:          .skip 1024        # 16 * 16 * int32
+ou_nn_op_cnt:      .skip 64          # 16 * int32 (winning genome opcode histogram)
 ou_num_buf:        .skip 32
 
 .section .text
@@ -297,13 +324,449 @@ ouro_copy_genome:
     ret
 
 # ouro_mutate_genome(rdi=genome, rsi=n_muts)
-# Mutates 1..n_muts instruction slots randomly (biased toward clean opcodes + small immediates).
+# =============================================================================
+# PURE-ASM 2-LAYER NEURAL POLICY NETWORK (zero float, zero libc)
+#   Input : 8-dim sensory feature vector extracted from 8 target probes
+#   Hidden: 16 ReLU neurons (W1: 8x16 int32)
+#   Output: 16 opcode logits (W2: 16x16 int32, op 0..15 including OP_CALL!)
+#   Update: Online REINFORCE policy gradient on every mastered concept
+# =============================================================================
+
+# ouro_nn_init() — small zero-mean random init in [-16, +15]
+ouro_nn_init:
+    pushq %r12
+    xorq  %r12, %r12
+    leaq  ou_nn_w1(%rip), %rdi
+.Lnni_w1:
+    cmpq  $128, %r12
+    jae   .Lnni_w2_init
+    pushq %rdi
+    call  ouro_rand
+    popq  %rdi
+    andl  $31, %eax
+    subl  $16, %eax
+    movl  %eax, (%rdi,%r12,4)
+    incq  %r12
+    jmp   .Lnni_w1
+.Lnni_w2_init:
+    xorq  %r12, %r12
+    leaq  ou_nn_w2(%rip), %rdi
+.Lnni_w2:
+    cmpq  $256, %r12
+    jae   .Lnni_done
+    pushq %rdi
+    call  ouro_rand
+    popq  %rdi
+    andl  $31, %eax
+    subl  $16, %eax
+    movl  %eax, (%rdi,%r12,4)
+    incq  %r12
+    jmp   .Lnni_w2
+.Lnni_done:
+    popq  %r12
+    ret
+
+# ouro_nn_extract_features(rdi=targets_arr) -> populates ou_nn_feat[0..7]
+ouro_nn_extract_features:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq  %rdi, %r12            # targets[8]
+
+    # f[0]: avg popcount across 8 targets; f[3]: odd count*8; f[4]: msb count*8; f[6]: small(<256) count*8
+    xorq  %rbx, %rbx            # sum_pop
+    xorq  %r13, %r13            # odd_cnt
+    xorq  %r14, %r14            # msb_cnt
+    xorq  %r15, %r15            # small_cnt
+    xorq  %rcx, %rcx
+.Lnef_l:
+    cmpq  $NUM_PROBES, %rcx
+    jae   .Lnef_store
+    movq  (%r12,%rcx,8), %rax
+    popcntq %rax, %rdx
+    addq  %rdx, %rbx
+    testq $1, %rax
+    jz    .Lnef_nodd
+    addq  $8, %r13
+.Lnef_nodd:
+    testq %rax, %rax
+    jns   .Lnef_nmsb
+    addq  $8, %r14
+.Lnef_nmsb:
+    cmpq  $256, %rax
+    jae   .Lnef_nsm
+    addq  $8, %r15
+.Lnef_nsm:
+    incq  %rcx
+    jmp   .Lnef_l
+
+.Lnef_store:
+    shrq  $3, %rbx              # avg popcnt (0..64)
+    leaq  ou_nn_feat(%rip), %rsi
+    movl  %ebx, 0(%rsi)
+    movl  %r13d, 12(%rsi)
+    movl  %r14d, 16(%rsi)
+    movl  %r15d, 24(%rsi)
+
+    # f[1]: popcnt(t[1] ^ t[0])
+    movq  8(%r12), %rax
+    xorq  0(%r12), %rax
+    popcntq %rax, %rax
+    movl  %eax, 4(%rsi)
+
+    # f[2]: popcnt(t[7] ^ t[6])
+    movq  56(%r12), %rax
+    xorq  48(%r12), %rax
+    popcntq %rax, %rax
+    movl  %eax, 8(%rsi)
+
+    # f[5]: monotonic increasing pairs * 8
+    xorq  %rdx, %rdx
+    xorq  %rcx, %rcx
+.Lnef_m:
+    cmpq  $7, %rcx
+    jae   .Lnef_md
+    movq  8(%r12,%rcx,8), %rax
+    cmpq  (%r12,%rcx,8), %rax
+    jb    .Lnef_mn
+    addq  $8, %rdx
+.Lnef_mn:
+    incq  %rcx
+    jmp   .Lnef_m
+.Lnef_md:
+    movl  %edx, 20(%rsi)
+    movl  $32, 28(%rsi)         # f[7]: bias neuron
+
+    popq  %r15
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    popq  %rbx
+    ret
+
+# ouro_nn_forward() — computes hid[16] = ReLU(feat*W1>>6), logits[16] = hid*W2>>6, probs[16]
+ouro_nn_forward:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+
+    # Layer 1: h[j] = ReLU((sum_{i=0..7} feat[i] * W1[i*16 + j]) >> 6)
+    xorq  %r12, %r12            # j = 0..15
+    leaq  ou_nn_feat(%rip), %r14
+    leaq  ou_nn_w1(%rip), %r15
+.Lnnf_h:
+    cmpq  $NN_HID, %r12
+    jae   .Lnnf_o_init
+    xorq  %rbx, %rbx            # acc
+    xorq  %r13, %r13            # i = 0..7
+.Lnnf_hi:
+    cmpq  $NN_IN, %r13
+    jae   .Lnnf_hd
+    movslq (%r14,%r13,4), %rax
+    movq  %r13, %rcx
+    shlq  $4, %rcx
+    addq  %r12, %rcx
+    movslq (%r15,%rcx,4), %rdx
+    imulq %rdx, %rax
+    addq  %rax, %rbx
+    incq  %r13
+    jmp   .Lnnf_hi
+.Lnnf_hd:
+    sarq  $6, %rbx
+    testq %rbx, %rbx
+    jns   .Lnnf_hpos
+    xorq  %rbx, %rbx            # ReLU
+.Lnnf_hpos:
+    cmpq  $128, %rbx
+    jle   .Lnnf_hst
+    movq  $128, %rbx
+.Lnnf_hst:
+    leaq  ou_nn_hid(%rip), %rax
+    movl  %ebx, (%rax,%r12,4)
+    incq  %r12
+    jmp   .Lnnf_h
+
+    # Layer 2: logit[k] = (sum_{j=0..15} h[j] * W2[j*16 + k]) >> 6
+.Lnnf_o_init:
+    xorq  %r12, %r12            # k = 0..15
+    leaq  ou_nn_hid(%rip), %r14
+    leaq  ou_nn_w2(%rip), %r15
+.Lnnf_o:
+    cmpq  $NN_OUT, %r12
+    jae   .Lnnf_done
+    xorq  %rbx, %rbx
+    xorq  %r13, %r13            # j = 0..15
+.Lnnf_oj:
+    cmpq  $NN_HID, %r13
+    jae   .Lnnf_od
+    movslq (%r14,%r13,4), %rax
+    movq  %r13, %rcx
+    shlq  $4, %rcx
+    addq  %r12, %rcx
+    movslq (%r15,%rcx,4), %rdx
+    imulq %rdx, %rax
+    addq  %rax, %rbx
+    incq  %r13
+    jmp   .Lnnf_oj
+.Lnnf_od:
+    sarq  $6, %rbx
+    leaq  ou_nn_logits(%rip), %rax
+    movl  %ebx, (%rax,%r12,4)
+
+    # prob[k] = clamp(32 + logit[k], 4, 512); if k==15 and archive_cnt==0 -> 0
+    addq  $32, %rbx
+    cmpq  $4, %rbx
+    jge   .Lnnf_pmax
+    movq  $4, %rbx
+.Lnnf_pmax:
+    cmpq  $512, %rbx
+    jle   .Lnnf_pcall
+    movq  $512, %rbx
+.Lnnf_pcall:
+    cmpq  $15, %r12
+    jne   .Lnnf_pst
+    cmpq  $0, ou_archive_cnt(%rip)
+    jne   .Lnnf_pst
+    xorq  %rbx, %rbx
+.Lnnf_pst:
+    leaq  ou_nn_probs(%rip), %rax
+    movl  %ebx, (%rax,%r12,4)
+    incq  %r12
+    jmp   .Lnnf_o
+
+.Lnnf_done:
+    popq  %r15
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    popq  %rbx
+    ret
+
+# ouro_nn_sample_op() -> rax = opcode (0..15) sampled from ou_nn_probs[]
+ouro_nn_sample_op:
+    pushq %r12
+    leaq  ou_nn_probs(%rip), %r12
+    xorq  %rcx, %rcx
+    xorq  %rdx, %rdx            # total weight
+.Lnns_sum:
+    cmpq  $NN_OUT, %rcx
+    jae   .Lnns_draw
+    movslq (%r12,%rcx,4), %rax
+    addq  %rax, %rdx
+    incq  %rcx
+    jmp   .Lnns_sum
+.Lnns_draw:
+    testq %rdx, %rdx
+    jz    .Lnns_fb
+    pushq %rdx
+    call  ouro_rand
+    popq  %rcx
+    xorq  %rdx, %rdx
+    divq  %rcx                  # rdx = r in [0, total)
+    xorq  %rcx, %rcx
+    xorq  %r8, %r8              # cum
+.Lnns_pick:
+    cmpq  $NN_OUT, %rcx
+    jae   .Lnns_fb
+    movslq (%r12,%rcx,4), %rax
+    addq  %rax, %r8
+    cmpq  %r8, %rdx
+    jb    .Lnns_hit
+    incq  %rcx
+    jmp   .Lnns_pick
+.Lnns_hit:
+    movq  %rcx, %rax
+    popq  %r12
+    ret
+.Lnns_fb:
+    movq  $1, %rax
+    popq  %r12
+    ret
+
+# ouro_nn_update(rdi=winning_genome) — Online REINFORCE policy gradient update on W2 & W1
+ouro_nn_update:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq  %rdi, %r12
+
+    # Build opcode histogram cnt[0..15] from winning genome
+    leaq  ou_nn_op_cnt(%rip), %rdi
+    xorq  %rcx, %rcx
+.Lnnu_z:
+    cmpq  $NN_OUT, %rcx
+    jae   .Lnnu_hist
+    movl  $0, (%rdi,%rcx,4)
+    incq  %rcx
+    jmp   .Lnnu_z
+.Lnnu_hist:
+    xorq  %rcx, %rcx
+.Lnnu_hl:
+    cmpq  $GENOME_INSNS, %rcx
+    jae   .Lnnu_w2
+    movl  (%r12,%rcx,4), %eax
+    andl  $15, %eax
+    incl  (%rdi,%rax,4)
+    incq  %rcx
+    jmp   .Lnnu_hl
+
+    # Update W2[j,k] += (cnt[k] > 0 ? +3 : -1) * (hid[j] > 0 ? 1 : 0), clamped to [-256, 256]
+.Lnnu_w2:
+    xorq  %r13, %r13            # j = 0..15
+    leaq  ou_nn_hid(%rip), %r14
+    leaq  ou_nn_w2(%rip), %r15
+.Lnnu_j:
+    cmpq  $NN_HID, %r13
+    jae   .Lnnu_w1
+    movl  (%r14,%r13,4), %eax
+    testl %eax, %eax
+    jz    .Lnnu_jn              # ReLU inactive -> zero gradient
+    xorq  %rbx, %rbx            # k = 0..15
+.Lnnu_k:
+    cmpq  $NN_OUT, %rbx
+    jae   .Lnnu_jn
+    movl  (%rdi,%rbx,4), %edx   # cnt[k]
+    movq  $-1, %rsi
+    testl %edx, %edx
+    jz    .Lnnu_apply
+    movq  $4, %rsi
+.Lnnu_apply:
+    movq  %r13, %rcx
+    shlq  $4, %rcx
+    addq  %rbx, %rcx
+    movslq (%r15,%rcx,4), %rax
+    addq  %rsi, %rax
+    cmpq  $256, %rax
+    jle   .Lnnu_clmin
+    movq  $256, %rax
+.Lnnu_clmin:
+    cmpq  $-256, %rax
+    jge   .Lnnu_stw2
+    movq  $-256, %rax
+.Lnnu_stw2:
+    movl  %eax, (%r15,%rcx,4)
+    incq  %rbx
+    jmp   .Lnnu_k
+.Lnnu_jn:
+    incq  %r13
+    jmp   .Lnnu_j
+
+    # Hebbian-modulated W1[i,j] update for active hidden units
+.Lnnu_w1:
+    xorq  %r13, %r13            # i = 0..7
+    leaq  ou_nn_feat(%rip), %r14
+    leaq  ou_nn_w1(%rip), %r15
+.Lnnu_i:
+    cmpq  $NN_IN, %r13
+    jae   .Lnnu_done
+    movslq (%r14,%r13,4), %rdx
+    sarq  $4, %rdx              # scaled input feature (0..4)
+    testq %rdx, %rdx
+    jz    .Lnnu_in
+    xorq  %rbx, %rbx            # j = 0..15
+.Lnnu_wj:
+    cmpq  $NN_HID, %rbx
+    jae   .Lnnu_in
+    leaq  ou_nn_hid(%rip), %rax
+    cmpl  $0, (%rax,%rbx,4)
+    je    .Lnnu_wjn
+    movq  %r13, %rcx
+    shlq  $4, %rcx
+    addq  %rbx, %rcx
+    movslq (%r15,%rcx,4), %rax
+    addq  %rdx, %rax
+    cmpq  $256, %rax
+    jle   .Lnnu_w1st
+    movq  $256, %rax
+.Lnnu_w1st:
+    movl  %eax, (%r15,%rcx,4)
+.Lnnu_wjn:
+    incq  %rbx
+    jmp   .Lnnu_wj
+.Lnnu_in:
+    incq  %r13
+    jmp   .Lnnu_i
+
+.Lnnu_done:
+    incq  ou_nn_updates(%rip)
+    popq  %r15
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    popq  %rbx
+    ret
+
+# ouro_nn_wnorm() -> rax = L1 norm of W2 weights (telemetry of policy learning)
+ouro_nn_wnorm:
+    leaq  ou_nn_w2(%rip), %rdi
+    xorq  %rcx, %rcx
+    xorq  %rax, %rax
+.Lnnw_l:
+    cmpq  $256, %rcx
+    jae   .Lnnw_d
+    movslq (%rdi,%rcx,4), %rdx
+    testq %rdx, %rdx
+    jns   .Lnnw_p
+    negq  %rdx
+.Lnnw_p:
+    addq  %rdx, %rax
+    incq  %rcx
+    jmp   .Lnnw_l
+.Lnnw_d:
+    ret
+
+# ouro_genome_depth(rdi=genome) -> rax = hierarchical bootstrap depth (1 + max called concept depth)
+ouro_genome_depth:
+    pushq %r12
+    pushq %r13
+    movq  %rdi, %r12
+    movq  $1, %r13              # base depth = 1
+    movq  ou_archive_cnt(%rip), %r9
+    testq %r9, %r9
+    jz    .Logd_d
+    xorq  %rcx, %rcx
+.Logd_l:
+    cmpq  $GENOME_INSNS, %rcx
+    jae   .Logd_d
+    movl  (%r12,%rcx,4), %eax
+    movl  %eax, %edx
+    andl  $15, %edx
+    cmpl  $15, %edx             # OP_CALL?
+    jne   .Logd_n
+    shrl  $24, %eax
+    andl  $255, %eax
+    xorq  %rdx, %rdx
+    divq  %r9                   # rdx = concept idx
+    leaq  ou_archive_depths(%rip), %r8
+    movq  (%r8,%rdx,8), %rax
+    incq  %rax
+    cmpq  %r13, %rax
+    jbe   .Logd_n
+    movq  %rax, %r13
+.Logd_n:
+    incq  %rcx
+    jmp   .Logd_l
+.Logd_d:
+    movq  %r13, %rax
+    popq  %r13
+    popq  %r12
+    ret
+
+# Mutates 1..n_muts instruction slots (rdx=1 uses Neural Policy Network; rdx=0 uniform exploration)
 ouro_mutate_genome:
     pushq %r12
     pushq %r13
     pushq %r14
+    pushq %r15
     movq  %rdi, %r12
     movq  %rsi, %r13
+    movq  %rdx, %r15            # use_nn flag
 .Lomg_l:
     testq %r13, %r13
     jz    .Lomg_d
@@ -312,14 +775,28 @@ ouro_mutate_genome:
     movq  %r14, %rcx
     andq  $7, %rcx              # slot 0..7
 
-    # op = (rand >> 8) % 15
+    testq %r15, %r15
+    jz    .Lomg_unif
+    pushq %rcx
+    call  ouro_nn_sample_op
+    popq  %rcx
+    movq  %rax, %r9
+    jmp   .Lomg_op_ok
+
+.Lomg_unif:
+    # Uniform across 0..14 (or 0..15 when archive_cnt > 0 for OP_CALL bootstrap!)
+    movq  $15, %r8
+    cmpq  $0, ou_archive_cnt(%rip)
+    je    .Lomg_div
+    movq  $16, %r8
+.Lomg_div:
     movq  %r14, %rax
     shrq  $8, %rax
     xorq  %rdx, %rdx
-    movq  $15, %r8
-    divq  %r8                   # rdx = op (0..14)
+    divq  %r8                   # rdx = op
     movq  %rdx, %r9
 
+.Lomg_op_ok:
     # dst = (rand >> 16) & 3 (bias 50% toward r0 so mutations affect output)
     movq  %r14, %rax
     shrq  $16, %rax
@@ -340,7 +817,7 @@ ouro_mutate_genome:
     shlq  $16, %rax
     orq   %rax, %r9
 
-    # imm = (rand >> 24) & 0x0F (compact 0..15 constants for tractable search)
+    # imm = (rand >> 24) & 0x0F (compact 0..15 constants or concept index)
     movq  %r14, %rax
     shrq  $24, %rax
     andq  $15, %rax
@@ -351,6 +828,7 @@ ouro_mutate_genome:
     decq  %r13
     jmp   .Lomg_l
 .Lomg_d:
+    popq  %r15
     popq  %r14
     popq  %r13
     popq  %r12
@@ -358,14 +836,19 @@ ouro_mutate_genome:
 
 # =============================================================================
 # ouro_vm_exec(rdi=genome, rsi=input_x) -> rax = output vm_r0
+# Supports OP_CALL (op=15): directly invokes previously JIT-compiled native
+# x86_64 concept machine code from ou_archive_fns[]!
 # =============================================================================
 ouro_vm_exec:
     pushq %rbp
     movq  %rsp, %rbp
     pushq %rbx
     pushq %r12
-    subq  $40, %rsp             # [rsp..31] = vm_r[0..3]
+    pushq %r13
+    pushq %r14
+    subq  $32, %rsp             # [rsp..31] = vm_r[0..3], 16-byte aligned!
 
+    movq  %rdi, %r13            # save genome across OP_CALL native calls!
     movq  %rsi, 0(%rsp)         # r0 = x
     movq  $0, 8(%rsp)           # r1 = 0
     movq  $0, 16(%rsp)          # r2 = 0
@@ -375,7 +858,7 @@ ouro_vm_exec:
 .Love_loop:
     cmpq  $GENOME_INSNS, %r12
     jae   .Love_done
-    movl  (%rdi,%r12,4), %eax
+    movl  (%r13,%r12,4), %eax
     movl  %eax, %edx
     andl  $15, %edx             # op
     jz    .Love_next            # 0 = NOP
@@ -421,7 +904,26 @@ ouro_vm_exec:
     je    .Love_mul
     cmpq  $14, %rdx
     je    .Love_max
+    cmpq  $15, %rdx
+    je    .Love_call
     jmp   .Love_next
+
+.Love_call:
+    movq  ou_archive_cnt(%rip), %rcx
+    testq %rcx, %rcx
+    jz    .Love_next
+    movq  %r10, %rax
+    xorq  %rdx, %rdx
+    divq  %rcx                  # rdx = concept idx
+    leaq  ou_archive_fns(%rip), %rax
+    movq  (%rax,%rdx,8), %r11   # native x86_64 JIT fn_ptr!
+    testq %r11, %r11
+    jz    .Love_next
+    movq  %r8, %r14             # preserve dst index across native call
+    movq  %rbx, %rdi            # arg = vm[src]
+    call  *%r11
+    movq  %r14, %r8
+    jmp   .Love_wb
 
 .Love_mov:
     movq  %rbx, %rax
@@ -480,7 +982,9 @@ ouro_vm_exec:
 
 .Love_done:
     movq  0(%rsp), %rax
-    addq  $40, %rsp
+    addq  $32, %rsp
+    popq  %r14
+    popq  %r13
     popq  %r12
     popq  %rbx
     popq  %rbp
@@ -696,6 +1200,8 @@ ouro_jit_compile:
     je    .Lojc_mul
     cmpq  $14, %r15             # MAX: cmp src,dst (48 39) + cmovb dst,src (48 0F 42)
     je    .Lojc_max
+    cmpq  $15, %r15             # CAL: native nested call into Archive JIT concept!
+    je    .Lojc_call
     jmp   .Lojc_next
 
 .Lojc_mov:
@@ -822,6 +1328,154 @@ ouro_jit_compile:
     orq   $0xC0, %rsi
     movq  %r13, %rdi
     call  jit_emit_u8
+    jmp   .Lojc_next
+
+.Lojc_call:
+    # Emit native x86_64 call to previously JIT-compiled concept ou_archive_fns[imm % cnt]:
+    #   push %rax; push %rcx; push %rdx; push %rsi; sub $8, %rsp   (16B aligned!)
+    #   movq src_disp(%rsp), %rdi
+    #   movabs $fn_ptr, %r11
+    #   call *%r11
+    #   movq %rax, dst_disp(%rsp)
+    #   add $8, %rsp; pop %rsi; pop %rdx; pop %rcx; pop %rax
+    movq  ou_archive_cnt(%rip), %rcx
+    testq %rcx, %rcx
+    jz    .Lojc_next
+    movq  16(%rsp), %rax        # imm8
+    xorq  %rdx, %rdx
+    divq  %rcx                  # rdx = concept idx
+    leaq  ou_archive_fns(%rip), %rax
+    movq  (%rax,%rdx,8), %r15   # r15 = fn_ptr (u64)
+    testq %r15, %r15
+    jz    .Lojc_next
+
+    # Compute stack slot disp for raw dst/src reg index (0..3 -> 32,24,16,8)
+    # Re-extract raw dst/src from %ebx:
+    movl  %ebx, %eax
+    shrl  $16, %eax
+    andl  $3, %eax              # raw src 0..3
+    movq  $4, %rcx
+    subq  %rax, %rcx
+    shlq  $3, %rcx              # src_disp = (4 - src)*8
+    pushq %rcx                  # [rsp+0] = src_disp
+
+    movl  %ebx, %eax
+    shrl  $8, %eax
+    andl  $3, %eax              # raw dst 0..3
+    movq  $4, %rcx
+    subq  %rax, %rcx
+    shlq  $3, %rcx              # dst_disp = (4 - dst)*8
+    pushq %rcx                  # [rsp+0] = dst_disp, [rsp+8] = src_disp
+
+    # Emit: 50 51 52 56 48 83 EC 08 (push rax,rcx,rdx,rsi; sub $8,%rsp)
+    movq  %r13, %rdi
+    movq  $0x50, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x51, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x52, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x56, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x48, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x83, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0xEC, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x08, %rsi
+    call  jit_emit_u8
+
+    # Emit: 48 8B 7C 24 <src_disp>  (movq src_disp(%rsp), %rdi)
+    movq  %r13, %rdi
+    movq  $0x48, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x8B, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x7C, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x24, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  8(%rsp), %rsi         # src_disp
+    call  jit_emit_u8
+
+    # Emit: 49 BB <imm64 fn_ptr>  (movabs $fn_ptr, %r11)
+    movq  %r13, %rdi
+    movq  $0x49, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0xBB, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  %r15, %rsi
+    call  jit_emit_u64
+
+    # Emit: 41 FF D3  (call *%r11)
+    movq  %r13, %rdi
+    movq  $0x41, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0xFF, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0xD3, %rsi
+    call  jit_emit_u8
+
+    # Emit: 48 89 44 24 <dst_disp>  (movq %rax, dst_disp(%rsp))
+    movq  %r13, %rdi
+    movq  $0x48, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x89, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x44, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x24, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  0(%rsp), %rsi         # dst_disp
+    call  jit_emit_u8
+
+    # Emit: 48 83 C4 08 5E 5A 59 58  (add $8,%rsp; pop rsi,rdx,rcx,rax)
+    movq  %r13, %rdi
+    movq  $0x48, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x83, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0xC4, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x08, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x5E, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x5A, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x59, %rsi
+    call  jit_emit_u8
+    movq  %r13, %rdi
+    movq  $0x58, %rsi
+    call  jit_emit_u8
+
+    addq  $16, %rsp             # drop saved dst_disp, src_disp
 
 .Lojc_next:
     incq  %r14
@@ -932,6 +1586,7 @@ ouro_propose:
     incq  %rax
     leaq  ou_prop_cand(%rip), %rdi
     movq  %rax, %rsi
+    xorq  %rdx, %rdx            # uniform exploration (incl. OP_CALL)
     call  ouro_mutate_genome
 
     # Compute targets + FNV-1a signature
@@ -1034,6 +1689,11 @@ ouro_solve:
     pushq %r15
     subq  $16, %rsp
 
+    # Run Pure-ASM 2-Layer Neural Policy Network forward pass on current challenge targets!
+    leaq  ou_prop_targets(%rip), %rdi
+    call  ouro_nn_extract_features
+    call  ouro_nn_forward
+
     leaq  ou_solv_best(%rip), %rdi
     leaq  ou_prop_targets(%rip), %rsi
     call  ouro_eval_loss
@@ -1068,12 +1728,14 @@ ouro_solve:
 .Losv_cp:
     call  ouro_copy_genome
 
-    # 1..2 mutations
+    # 1..2 mutations: 50% Neural-Policy-Guided (rdx=1), 50% Uniform Exploration (rdx=0)
     call  ouro_rand
     andq  $1, %rax
     incq  %rax
     leaq  ou_solv_cand(%rip), %rdi
     movq  %rax, %rsi
+    movq  %r14, %rdx
+    andq  $1, %rdx              # alternate NN-guided / uniform
     call  ouro_mutate_genome
 
     leaq  ou_solv_cand(%rip), %rdi
@@ -1209,6 +1871,7 @@ _start:
     jmp   .Lexit_ok
 
 .Lrun_engine:
+    call  ouro_nn_init
     call  ouro_now_ms
     movq  %rax, %r15            # start_ms
 
@@ -1278,15 +1941,20 @@ _start:
     call  hotplug_restore
 
 .Lgen_do_hook:
+    cmpq  $0, ou_cur_jit_owned(%rip)
+    je    .Lgen_install_hook
     movq  ou_cur_jit(%rip), %rdi
     testq %rdi, %rdi
     jz    .Lgen_install_hook
     call  jit_destroy
+    movq  $0, ou_cur_jit_owned(%rip)
 
 .Lgen_install_hook:
     popq  %rdx                  # new fn_ptr
     popq  %rax                  # new jit_buf
     movq  %rax, ou_cur_jit(%rip)
+    movq  %rdx, ou_cur_fn(%rip)
+    movq  $1, ou_cur_jit_owned(%rip)
 
     leaq  ou_hook_slot(%rip), %rdi
     leaq  ouro_active_solver(%rip), %rsi
@@ -1313,7 +1981,20 @@ _start:
 .Lgen_ver_ok:
     incq  ou_hotplug_cnt(%rip)
 
-    # Record novel concept into Archive (bootstrap memory for future generations!)
+    # Online REINFORCE update of the Pure-ASM Neural Policy Network!
+    leaq  ou_solv_best(%rip), %rdi
+    call  ouro_nn_update
+
+    # Compute hierarchical bootstrap depth of winning genome
+    leaq  ou_solv_best(%rip), %rdi
+    call  ouro_genome_depth
+    movq  %rax, %r13            # r13 = depth
+    cmpq  ou_max_depth(%rip), %r13
+    jbe   .Lgen_rec_arch
+    movq  %r13, ou_max_depth(%rip)
+
+.Lgen_rec_arch:
+    # Record novel concept + permanent native JIT fn_ptr into Archive for OP_CALL bootstrap!
     movq  %rbx, %rdi
     call  ouro_sig_in_archive
     testq %rax, %rax
@@ -1323,6 +2004,15 @@ _start:
     jae   .Lgen_print_hp
     leaq  ou_archive_sigs(%rip), %rdx
     movq  %rbx, (%rdx,%rcx,8)
+    leaq  ou_archive_fns(%rip), %rdx
+    movq  ou_cur_fn(%rip), %rax
+    movq  %rax, (%rdx,%rcx,8)
+    leaq  ou_archive_jits(%rip), %rdx
+    movq  ou_cur_jit(%rip), %rax
+    movq  %rax, (%rdx,%rcx,8)
+    leaq  ou_archive_depths(%rip), %rdx
+    movq  %r13, (%rdx,%rcx,8)
+    movq  $0, ou_cur_jit_owned(%rip)    # Archive now owns this JIT page permanently!
     movq  %rcx, %rax
     shlq  $5, %rax
     leaq  ou_archive_gens(%rip), %rdi
@@ -1342,6 +2032,15 @@ _start:
     call  jit_pos
     movq  %rax, %rdi
     call  ouro_print_u64
+    leaq  ou_gen_dep(%rip), %rdi
+    call  ouro_print
+    movq  %r13, %rdi
+    call  ouro_print_u64
+    leaq  ou_gen_nnw(%rip), %rdi
+    call  ouro_print
+    call  ouro_nn_wnorm
+    movq  %rax, %rdi
+    call  ouro_print_u64
     leaq  ou_gen_ver(%rip), %rdi
     call  ouro_print
     leaq  ou_solv_best(%rip), %rdi
@@ -1359,18 +2058,33 @@ _start:
     jmp   .Lgen_loop
 
 .Lgen_summary:
-    # Restore original .text entry & free JIT buffer cleanly
+    # Restore original .text entry & cleanly free all JIT buffers
     leaq  ou_hook_slot(%rip), %rdi
     call  hotplug_is_active
     testq %rax, %rax
-    jz    .Lsum_free_jit
+    jz    .Lsum_free_cur
     leaq  ou_hook_slot(%rip), %rdi
     call  hotplug_restore
-.Lsum_free_jit:
+.Lsum_free_cur:
+    cmpq  $0, ou_cur_jit_owned(%rip)
+    je    .Lsum_free_arch
     movq  ou_cur_jit(%rip), %rdi
     testq %rdi, %rdi
-    jz    .Lsum_print
+    jz    .Lsum_free_arch
     call  jit_destroy
+.Lsum_free_arch:
+    xorq  %r12, %r12
+.Lsum_fa_l:
+    cmpq  ou_archive_cnt(%rip), %r12
+    jae   .Lsum_print
+    leaq  ou_archive_jits(%rip), %rax
+    movq  (%rax,%r12,8), %rdi
+    testq %rdi, %rdi
+    jz    .Lsum_fa_n
+    call  jit_destroy
+.Lsum_fa_n:
+    incq  %r12
+    jmp   .Lsum_fa_l
 
 .Lsum_print:
     call  ouro_now_ms
@@ -1391,13 +2105,21 @@ _start:
     call  ouro_print_u64
     leaq  ou_sum_4(%rip), %rdi
     call  ouro_print
-    movq  ou_total_evals(%rip), %rdi
+    movq  ou_max_depth(%rip), %rdi
     call  ouro_print_u64
     leaq  ou_sum_5(%rip), %rdi
     call  ouro_print
-    movq  %r14, %rdi
+    movq  ou_nn_updates(%rip), %rdi
     call  ouro_print_u64
     leaq  ou_sum_6(%rip), %rdi
+    call  ouro_print
+    movq  ou_total_evals(%rip), %rdi
+    call  ouro_print_u64
+    leaq  ou_sum_7(%rip), %rdi
+    call  ouro_print
+    movq  %r14, %rdi
+    call  ouro_print_u64
+    leaq  ou_sum_8(%rip), %rdi
     call  ouro_print
 
 .Lexit_ok:
