@@ -1,0 +1,17 @@
+[package]
+name = "ouroboros"
+version = "0.1.0"
+kind = "bin"
+entry = "src/ouroboros.s"
+arch = ["x86_64"]
+os = ["linux"]
+abi = "sysv"
+assembler = "gas"
+symbol_prefix = "ouro_"
+license = "MIT"
+repository = "https://github.com/asmrsh/ouroboros"
+description = "Self-modifying pure x86_64 GAS + NVIDIA PTX GPU adversarial RL & open-ended machine-code bootstrap engine (powered by hotplug + jit)"
+
+[dependencies]
+hotplug = "^0.1"
+jit = "^0.1"
