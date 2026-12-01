@@ -3,6 +3,11 @@
 .equ ASMR_API_INC, 1
 
 .extern ouro_active_solver           # in: rdi | clobber: rax | ret: rax
+.extern ouro_active_policy           # in: none | clobber: none | ret: void
+.extern ouro_nn_wnorm                # in: none | clobber: rax, rcx, rdx, rdi | ret: rax
 .extern ouro_jit_compile             # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern ouro_http_init               # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern ouro_http_close              # in: none | clobber: rax, rcx, rdi, r11 | ret: rax
+.extern ouro_http_poll               # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 
 .endif

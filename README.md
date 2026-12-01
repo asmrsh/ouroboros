@@ -1,42 +1,58 @@
 # `ouroboros`
 
-**Self-Modifying Pure x86_64 Assembly Neural-Guided Adversarial RL & Hierarchical JIT Bootstrap Engine**
+**Self-Modifying Pure x86_64 Assembly Computational-Graph & Math-Basis Meta-Bootstrap Agent with Native OpenResponses Protocol**
 
-- **100% Pure x86_64 Linux GAS Assembly** — zero libc, zero C, zero float, powered by [`hotplug`](https://github.com/asmrsh/hotplug) + [`jit`](https://github.com/asmrsh/jit)
-- **Built-In Pure-ASM 2-Layer Neural Policy Network** — fixed-point `int32` MLP (`8 -> 16 ReLU -> 16 opcode logits`) trained online via REINFORCE policy gradients on every mastered concept
-- **Hierarchical Native JIT Bootstrap (`OP_CALL` / `CAL`)** — every discovered concept stays live as a native x86_64 JIT function pointer in the Archive; later generations invoke earlier native JIT concepts directly via `movabs $fn_ptr, %r11; call *%r11` (nested native machine-code composition!)
-- **True Live `.text` Self-Modification** — patches its own `ouro_active_solver` entry point in `.text` via `hotplug_hook` and immediately verifies all 8 sensory probes live
-- **~3,100,000 program evaluations/sec** on a single CPU core (~16 ms for 30 generations / 50,044 evals + 28 neural updates + 28 live `.text` hotplugs)
-
-## Architecture
-
-1. **Universal Micro-Genome (UMG)**: 8 × 32-bit register-machine instructions (`op[0:3]`, `dst[8:9]`, `src[16:17]`, `imm[24:31]`) over 4 × 64-bit registers (`r0..r3`) and 16 opcodes (`NOP, MOV, XOR, AND, OR, ADD, SUB, NOT, SHL, SHR, XOR_IMM, ADD_IMM, ROR, MUL, MAX, CAL`).
-2. **Pure-ASM Neural Policy Network (`ouro_nn_*`)**: Extracts an 8-dimensional bit-level sensory feature vector from the Proposer's target probes (popcount density, avalanche deltas, parity, sign bits, monotonicity, small-value density, bias), runs a 2-layer ReLU MLP (`W1[8×16]`, `W2[16×16]`) to sample opcode probabilities, and performs online REINFORCE + Hebbian weight updates upon mastery.
-3. **Adversarial Co-Evolution (`ouro_propose` vs `ouro_solve`)**: Proposer maximizes Zone of Proximal Development (ZPD) + FNV-1a Novelty against the live self-modified `ouro_active_solver`; Solver combines Neural-Policy-Guided mutations (50%) with uniform exploration (50%) and Archive recombination.
-4. **Live Self-Modification & Concept Bootstrap (`ouro_jit_compile` + `hotplug_hook`)**: Compiles mastered genomes (including nested `CAL` calls to previous native JIT functions) into W^X x86_64 machine code, rewrites `ouro_active_solver` in `.text` in-place via `hotplug_hook`, verifies all 8 probes live, and archives the native function pointer for deeper compositional depth (`depth=2+`).
+- **100% Pure x86_64 Linux GAS Assembly** — zero libc, zero C, zero runtime dependencies, powered by [`hotplug`](https://github.com/asmrsh/hotplug) + [`jit`](https://github.com/asmrsh/jit)
+- **Dual `.text` Self-Modification (`hotplug_hook`)**:
+  1. `ouro_active_solver` — rewrites its own native x86_64 solver entry point on every mastered concept
+  2. `ouro_active_policy` — compiles and hotplugs its own **neural computational graph** (activation operator: `ReLU / Abs / Quad / XorFold / PopGate / BasisB`, skip/gating topology: `Serial / SkipAdd / SkipSub / SkipGate`, and layer shifts) directly in `.text` every 5 generations
+- **Dynamic Mathematical Basis (`B0..B3`)**: Automatically promotes high-depth native JIT concepts into reusable mathematical basis primitives (`BAS` opcode), recursively composing **depth-7+** native x86_64 machine-code chains
+- **Native OpenResponses Protocol (`POST /v1/responses`) + Live Web Observer (`GET /`)**: Built-in non-blocking pure-ASM Linux TCP/HTTP server (`--serve PORT`) so external agents and humans can inspect live evolution, evaluate inputs directly against the live `.text`-hotplugged `ouro_active_solver`, and trigger graceful shutdowns
+- **Hard Memory Cap & Zero Disk Wear**: ~**332 KB `VmRSS`** hard ceiling even during infinite `--gens 0` evolution, **0 disk writes during training**, and async-signal-safe (`SIGINT`/`SIGTERM`/`SIGHUP`) **4,944-byte atomic checkpointing** (`<state>.tmp` + `rename()`)
 
 ## Quick Start
 
 ```sh
 # Run directly via asmr
-asmr x ouroboros --gens 30 --seed 42
+asmr x ouroboros --gens 40 --seed 42
 
-# Or build & test from source
-asmr sync
-asmr build
-asmr test
-./build/ouroboros --gens 30 --seed 42
+# Continuous evolution + live Web Observer + native OpenResponses API + atomic checkpoint
+./build/ouroboros --gens 0 --serve 8765 --state brain.ouro
 ```
 
-### Sample Output (`v0.2.0`)
+Open `http://127.0.0.1:8765` in a browser for the live Web Observer dashboard, or call the native **OpenResponses** endpoint from any agent:
+
+```sh
+curl -s -X POST http://127.0.0.1:8765/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"ouroboros-0.3.0","input":"eval 42"}'
+```
+
+Supported OpenResponses `input` commands:
+- `eval <N>` — executes the live self-modified `.text` `ouro_active_solver(N)` native machine code and returns the result + active graph/basis metadata
+- `status` — returns live generation, hotplug count, active computational graph, math basis count, max compositional depth, and live JIT probe
+- `stop` — schedules a graceful shutdown that atomically flushes the 4,944-byte `.ouro` checkpoint before exiting
+
+## CLI Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--gens N` | `30` | Generations to run (`0` = infinite continuous evolution) |
+| `--seed N` | `42` | Initial xorshift64* PRNG seed |
+| `--state FILE` | *(none)* | Atomic 4,944-byte checkpoint file (auto-resumes if present, auto-saves on exit/`SIGINT`/`SIGTERM`/`SIGHUP`) |
+| `--save-every-s S` | `0` | Optional periodic checkpoint interval in seconds (`0` = zero mid-run disk I/O) |
+| `--serve PORT` | `0` | Start native pure-ASM OpenResponses (`POST /v1/responses`) & Web Observer (`GET /`, `GET /api/state`) server |
+
+## Sample Run (`v0.3.0`)
 
 ```text
-=== ouroboros v0.2.0 | pure x86_64 neural-guided self-modifying RL (CPU) ===
-[gen 1] zpd=456 sig=0x8f341bb4 | loss=0 steps=3 | HOTPLUG #1 jit=25B depth=1 nn_w=2029 verified=OK | SHL OR  ROR MUL
-[gen 4] zpd=456 sig=0x4057c120 | loss=0 steps=5 | HOTPLUG #4 jit=67B depth=2 nn_w=2328 verified=OK | ROR CAL SHL SHR AND ADD
-[gen 15] zpd=454 sig=0x40b149e3 | loss=0 steps=3 | HOTPLUG #15 jit=74B depth=2 nn_w=3864 verified=OK | MUL ADI CAL SHL SHR AND ADD
-[gen 22] zpd=456 sig=0x1d53dda3 | loss=0 steps=1 | HOTPLUG #22 jit=71B depth=2 nn_w=5096 verified=OK | ROR CAL XOI NOT SHL SHR
-=== Summary: gens=30 hotplug_rewrites=28 concepts=28 max_depth=2 nn_updates=28 evals=50044 elapsed=16 ms ===
+=== ouroboros v0.3.0 | pure x86_64 self-modifying graph + math-basis + OpenResponses ===
+  [basis] PROMOTE B0 (depth=2 total_promotions=1)
+  [meta] GRAPH_HOTPLUG #1 jit=67B act=PopGate  skip=Serial   shift=6/6 score=2864->2974
+  [meta] GRAPH_HOTPLUG #4 jit=69B act=PopGate  skip=SkipSub  shift=5/7 score=3155->3276
+[gen 70] zpd=456 sig=0x94d03bbd | loss=0 steps=0 | HOTPLUG #60 jit=113B depth=6 nn_w=14059 verified=OK | AND MUL SHL ROR ADD ADI BAS BAS
+[state] saved 4944 bytes -> brain.ouro (atomic)
+=== Summary: gens=483 hotplug_rewrites=359 concepts=64 basis=4 graph_rewrites=15 max_depth=7 nn_updates=359 evals=2081013 elapsed=539 ms ===
 ```
 
 > Experimental pure-PTX (`gpu/ouro_kernel.ptx`) and Vulkan compute (`gpu/ouro_vk.comp`) kernels are included in `gpu/` for future GPU scaling; the default build and tests run purely on CPU with zero external runtime dependencies.
