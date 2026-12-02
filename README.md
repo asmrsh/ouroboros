@@ -57,3 +57,6 @@ Supported OpenResponses `input` commands:
 
 > Experimental pure-PTX (`gpu/ouro_kernel.ptx`) and Vulkan compute (`gpu/ouro_vk.comp`) kernels are included in `gpu/` for future GPU scaling; the default build and tests run purely on CPU with zero external runtime dependencies.
 
+## Documentation
+
+[Project documentation](https://asmrsh.github.io/ouroboros/) is generated from the package manifest and assembly source. Run `asmr docs` to open the same reference locally.
