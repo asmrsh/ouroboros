@@ -18,6 +18,6 @@ cksum = "bdd1dca5be48046f222c08959f11d7d30b3ae453147eb03de2e8f1939de4c816"
 gas-macros = "^0.1.5"
 
 [pkg.gas-macros]
-version = "0.1.5"
-dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.5/gas-macros-0.1.5.tar.gz"
-cksum = "7477d6deee505f7a81dd9590782bf1642b37bab22ddd5cb739b335372581e1bd"
+version = "0.1.6"
+dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.6/gas-macros-0.1.6.tar.gz"
+cksum = "c25a5f27ce96e7fc855e5e5cf9154c60c2dabcd30f9c31d426fd989f42ecd318"
