@@ -10,9 +10,9 @@ cksum = "f0ddc46ce903006414153462a0cbfe73c77e7d612af56969d861b7ce3681919c"
 gas-macros = "^0.1.3"
 
 [pkg.jit]
-version = "0.1.2"
-dl = "https://github.com/asmrsh/jit/releases/download/v0.1.2/jit-0.1.2.tar.gz"
-cksum = "dc699a7833cdb63c61bc76033725e7a34f74d5d99e46152308eaa611588af345"
+version = "0.1.3"
+dl = "https://github.com/asmrsh/jit/releases/download/v0.1.3/jit-0.1.3.tar.gz"
+cksum = "bdd1dca5be48046f222c08959f11d7d30b3ae453147eb03de2e8f1939de4c816"
 
 [pkg.jit.deps]
 gas-macros = "^0.1.5"
