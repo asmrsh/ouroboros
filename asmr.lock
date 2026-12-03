@@ -2,9 +2,9 @@
 asmr_lock_version = 2
 
 [pkg.hotplug]
-version = "0.1.1"
-dl = "https://github.com/asmrsh/hotplug/releases/download/v0.1.1/hotplug-0.1.1.tar.gz"
-cksum = "a5bf18c7428215e26980109252a5aab026055b2d11ececab8f51c3f3e99d6521"
+version = "0.1.2"
+dl = "https://github.com/asmrsh/hotplug/releases/download/v0.1.2/hotplug-0.1.2.tar.gz"
+cksum = "f0ddc46ce903006414153462a0cbfe73c77e7d612af56969d861b7ce3681919c"
 
 [pkg.hotplug.deps]
 gas-macros = "^0.1.3"
