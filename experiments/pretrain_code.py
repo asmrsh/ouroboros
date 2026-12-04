@@ -19,7 +19,8 @@ import torch
 from torch.nn import functional as F
 
 
-SUFFIXES = {".s", ".S", ".inc", ".rs", ".py", ".ts", ".tsx", ".c", ".h", ".cs", ".sh", ".go", ".md"}
+SUFFIXES = {".s", ".S", ".asm", ".inc", ".nasm", ".masm", ".rs", ".py", ".ts", ".tsx",
+            ".c", ".h", ".cs", ".sh", ".go", ".md"}
 EOS = "<|endoftext|>"
 INFILL_MARKERS = ("<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>")
 MAX_BYTES = 128 * 1024
@@ -152,9 +153,9 @@ def python_function_signatures(node):
     return signatures
 
 
-def python_overlap_report(train_git, train_lib, dev_lib, test_git, train_exclusions=()):
-    sets = {"train": python_corpus_index(train_git, train_lib, (*dev_lib, *train_exclusions)),
-            "dev": python_corpus_index((), dev_lib), "test": python_corpus_index(test_git, ())}
+def python_overlap_report(train_git, train_lib, dev_lib, test_git, train_exclusions=(), *, test_lib=()):
+    sets = {"train": python_corpus_index(train_git, train_lib, (*dev_lib, *test_lib, *train_exclusions)),
+            "dev": python_corpus_index((), dev_lib), "test": python_corpus_index(test_git, test_lib)}
     comparisons = {}
     for first, second in (("train", "dev"), ("train", "test"), ("dev", "test")):
         modes = {}
@@ -278,7 +279,9 @@ def main():
     parser.add_argument("--focus-rate", type=float, default=0.0, help="Fraction of updates reserved for focus documents")
     parser.add_argument("--dev-library", type=Path, action="append", required=True)
     parser.add_argument("--dev-text", type=Path, action="append", default=[], help="Held-out JSONL text documents")
-    parser.add_argument("--test-repo", type=Path, action="append", required=True)
+    parser.add_argument("--test-repo", type=Path, action="append", default=[])
+    parser.add_argument("--test-library", type=Path, action="append", default=[],
+                        help="Test a prepared source directory or file")
     parser.add_argument("--steps", type=int, default=600)
     parser.add_argument("--width", type=int, default=192)
     parser.add_argument("--batch", type=int, default=8)
@@ -311,6 +314,8 @@ def main():
     read_only = args.audit_corpus or args.evaluate_only or args.audit_python_overlap
     if not read_only and args.output is None:
         parser.error("Training requires an output directory.")
+    if not (args.test_repo or args.test_library):
+        parser.error("Supply a test repository or prepared test library.")
     if min(args.steps, args.width, args.batch, args.threads, args.eval_every) < 1 or not 512 <= args.vocab < 65536:
         parser.error("Use positive training parameters and a vocabulary size between 512 and 65535.")
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
@@ -334,11 +339,12 @@ def main():
     layers, hidden, ffn, heads, kv_heads = args.architecture or (6, 256, 768, 4, 2)
     if min(layers, hidden, ffn, heads, kv_heads) < 1 or hidden % (2 * heads) or heads % kv_heads:
         parser.error("Use a positive architecture with even attention head sizes and compatible head counts.")
-    if any(not path.exists() for path in (*args.train_repo, *args.train_library, *args.dev_library, *args.test_repo,
+    if any(not path.exists() for path in (*args.train_repo, *args.train_library, *args.dev_library, *args.test_repo, *args.test_library,
                                           *args.train_text, *args.dev_text, *args.focus_text)):
         parser.error("Every source path must exist.")
     train_git, train_lib, dev_lib, test_git = (tuple(path.resolve() for path in group) for group in
                                                (args.train_repo, args.train_library, args.dev_library, args.test_repo))
+    test_lib = tuple(path.resolve() for path in args.test_library)
     if set(train_git) & set(test_git):
         parser.error("Training and test repositories must be distinct.")
     train_text, dev_text = (tuple(path.resolve() for path in group) for group in (args.train_text, args.dev_text))
@@ -350,7 +356,7 @@ def main():
     if args.audit_python_overlap:
         if args.resume:
             parser.error("Python overlap inspection cannot resume training.")
-        report = python_overlap_report(train_git, train_lib, dev_lib, test_git, train_exclusions)
+        report = python_overlap_report(train_git, train_lib, dev_lib, test_git, train_exclusions, test_lib=test_lib)
         report.update(exclusion_report)
         report["unscanned_text_inputs"] = {"train": len(train_text), "focus": len(focus_text), "dev": len(dev_text)}
         print(json.dumps(report, ensure_ascii=False), flush=True)
@@ -360,11 +366,11 @@ def main():
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads)
     seen = set()
-    test, test_info = corpus(test_git, (), (), seen)
+    test, test_info = corpus(test_git, test_lib, (), seen)
     dev, dev_info = corpus((), dev_lib, (), seen)
     prose_dev, prose_dev_info = corpus((), (), (), seen, dev_text)
     focus, focus_info = corpus((), (), train_exclusions, seen, focus_text)
-    train, train_info = corpus(train_git, train_lib, (*dev_lib, *train_exclusions), seen, train_text)
+    train, train_info = corpus(train_git, train_lib, (*dev_lib, *test_lib, *train_exclusions), seen, train_text)
     if not all((train, dev, test)):
         raise ValueError("Train, development, and test must each contain code after filtering.")
     random.Random(args.seed).shuffle(train)

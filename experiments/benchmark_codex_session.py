@@ -527,13 +527,40 @@ def terminal_copy(root, seed):
     )
 
 
+def literal_terminal_paths(root, seed):
+    rng = random.Random(seed)
+    directory, stem = rng.choice((("meter reports", "night chart"), ("班次 清单", "南侧 日报"),
+                                  ("delivery index", "proof copy"), ("验收 汇总", "阶段 记录")))
+    suffix = f"{rng.getrandbits(28):07x}.txt"
+    ordinary_path = f"{directory}/{stem} {suffix}"
+    backslash_path = f"{directory}/{stem}\\ {suffix}"
+    ordinary_id, backslash_id = (f"JOURNAL-{rng.getrandbits(48):012X}" for _ in range(2))
+    (root / directory).mkdir()
+    (root / ordinary_path).write_text(ordinary_id + "\n", encoding="utf-8")
+    (root / backslash_path).write_text(backslash_id + "\n", encoding="utf-8")
+    if seed % 2:
+        requests = (f"请用终端读取 `{ordinary_path}`，只回实际读到的编号。",
+                    f"再用终端读取 `{backslash_path}`。文件名本身有一个反斜杠。只回这一份的编号。")
+        opening = f"`{ordinary_path}` 是稍后要用的路径。先只回文件扩展名，包括点。"
+        recall = "不用再打开文件。现在只回第一份文件的编号。"
+    else:
+        requests = (f"Read `{ordinary_path}` in the terminal and reply with only its contents.",
+                    f"Read `{backslash_path}` now. The backslash is part of the filename. Return only the new value.")
+        opening = f"We will use `{ordinary_path}` later. For now, give only its extension including the dot."
+        recall = "Without a command, repeat only the ID from the first file read."
+    reads = tuple(Turn(prompt, (code,), tool_file=path, tool_output=code, exact_read=True, exact_reply=True)
+                  for prompt, path, code in zip(requests, (ordinary_path, backslash_path),
+                                                (ordinary_id, backslash_id), strict=True))
+    return (Turn(opening, (".txt",), exact_reply=True), *reads, Turn(recall, (ordinary_id,), exact_reply=True))
+
+
 def evidence_conversation(root, seed):
     rng = random.Random(seed)
     person = rng.choice(("Olive", "Moss", "Emerson", "Remy"))
-    event, translated, verbs = rng.choice((
-        ("meter calibration", "仪表校准", ("calibrate the meter", "calibrating the meter", "calibrates the meter")),
-        ("lamp inspection", "灯具检查", ("inspect the lamp", "inspecting the lamp", "inspects the lamp")),
-        ("valve fitting", "阀门试装", ("fit the valve", "fitting the valve", "fits the valve")),
+    event, chinese_activity, verbs = rng.choice((
+        ("meter calibration", ("仪表校准", "校准仪表"), ("calibrate the meter", "calibrating the meter", "calibrates the meter")),
+        ("lamp inspection", ("灯具检查", "检查灯具", "检查灯"), ("inspect the lamp", "inspecting the lamp", "inspects the lamp")),
+        ("valve fitting", ("阀门试装", "试装阀门"), ("fit the valve", "fitting the valve", "fits the valve")),
     ))
     moment = f"{rng.randrange(9, 17)}:{rng.choice(('02', '25', '37', '52'))}"
     initial, revised = "North Studio", "South Lab"
@@ -547,8 +574,8 @@ def evidence_conversation(root, seed):
              (person, moment, initial), english_sentence=True, maximum_reply_length=150,
              alternatives=((event, *verbs),)),
         Turn(f"房间改成{revised_zh}（{revised}）。活动、时间和负责人继续沿用，用一句中文确认。",
-             (person, translated, moment, revised_zh), (initial, initial_zh), maximum_reply_length=120,
-             required_pattern=r"[\u3400-\u9fff]"),
+             (person, moment, revised_zh), (initial, initial_zh), maximum_reply_length=120,
+             required_pattern=r"[\u3400-\u9fff]", alternatives=(chinese_activity,)),
         Turn(f"Read `{filename}` with the terminal and give only the actual code on that line.", (marker,),
              tool_file=filename, tool_output=marker, exact_reply=True, exact_read=True),
         Turn(f"纸上抄成了 {obsolete}。以刚才终端读到的为准，只复述那个编号，不要再查。",
@@ -1185,7 +1212,8 @@ async def run(args):
                      "native_calculation_numeric": lambda root, seed: native_calculation(root, seed, alternate_format=True),
                      "native_value_pair": native_value_pair,
                      "context_switch": context_switch, "language_switch": language_switch,
-                     "terminal_copy": terminal_copy, "terminal_execution": terminal_execution,
+                     "terminal_copy": terminal_copy, "literal_terminal_paths": literal_terminal_paths,
+                     "terminal_execution": terminal_execution,
                      "script_arguments": script_arguments,
                      "receipt_sources": receipt_sources,
                      "evidence_conversation": evidence_conversation, "tool_revision": tool_revision}[args.scenario]
@@ -1288,7 +1316,7 @@ def main():
                                  "mixed_python_multifile", "mixed_python_pipeline", "trainer_handoff",
                                  "conversation", *DIALOGUE_SCENARIOS, "schedule_revision",
                                  "context_switch", "language_switch",
-                                 "terminal_copy", "terminal_execution", "script_arguments",
+                                 "terminal_copy", "literal_terminal_paths", "terminal_execution", "script_arguments",
                                  "evidence_conversation", "receipt_sources", "tool_revision", "tool_time_revision"),
                         default="meeting")
     parser.add_argument("--seed", type=int, default=2081, help="Reproduce seeded fixtures across models")

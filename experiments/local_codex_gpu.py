@@ -30,10 +30,10 @@ def prepend_path(env, key, path):
     env[key] = os.pathsep.join(filter(None, (str(path), env.get(key))))
 
 
-def ollama_request(base_url, path, data=None):
+def ollama_request(base_url, path, data=None, *, timeout=30):
     body = json.dumps(data).encode() if data is not None else None
     request = Request(base_url + path, data=body, headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 
@@ -45,7 +45,7 @@ def ollama_gpu_model(base_url, model, context):
         ollama_request(base_url, "/api/generate", {
             "model": model, "prompt": "Hi", "raw": True, "stream": False, "keep_alive": "90s",
             "options": {"num_ctx": context, "num_predict": 1, "num_thread": 2},
-        })
+        }, timeout=90)
         active = ollama_request(base_url, "/api/ps")
         placement = next((item for item in active["models"] if item["name"] == model), None)
         if placement is None or not 0 < placement["size"] <= placement["size_vram"]:
