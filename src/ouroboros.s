@@ -246,14 +246,7 @@ ou_skip_names:
 # 8 diverse 64-bit probe inputs (bootstrap sensory probes)
 .align 8
 ou_probes:
-    .quad 0
-    .quad 1
-    .quad 2
-    .quad 3
-    .quad 7
-    .quad 42
-    .quad 255
-    .quad 0x123456789abcdef0
+    .quad 0, 1, 2, 3, 7, 42, 255, 0x123456789abcdef0
 
 # JIT prologue: xor %ecx,%ecx; xor %edx,%edx; xor %esi,%esi; mov %rdi,%rax
 jit_sn_prol:

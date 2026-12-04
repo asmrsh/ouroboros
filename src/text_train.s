@@ -38,10 +38,8 @@
 .align 4
 # round(4096 * exp(-i/4)), covering logit differences in steps of 16.
 text_exp:
-    .long 4096, 3190, 2484, 1935, 1507, 1174, 914, 712
-    .long 554, 432, 336, 262, 204, 159, 124, 96
-    .long 75, 58, 46, 35, 28, 21, 17, 13
-    .long 10, 8, 6, 5, 4, 3, 2, 2, 1
+    .long 4096, 3190, 2484, 1935, 1507, 1174, 914, 712, 554, 432, 336, 262, 204, 159
+    .long 124, 96, 75, 58, 46, 35, 28, 21, 17, 13, 10, 8, 6, 5, 4, 3, 2, 2, 1
 .equ TEXT_EXP_MAX, (. - text_exp)/4 - 1
 text_infill_prefix_marker: .asciz "<prefix>\n"
 text_infill_suffix_marker: .asciz "\n<suffix>\n"
