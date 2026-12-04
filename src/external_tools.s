@@ -1,4 +1,5 @@
 # Native read-only external tool path. Codex owns command execution.
+.include "asmr-reuse/gas-macros/gas_je_any.inc"
 .include "asmr-reuse/gas-macros/gas_test_jnz.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -75,12 +76,7 @@ ouro_json_skip_space:
 et_skip_space:
     cmpq %rsi, %rdi
     jae .Lets_done
-    cmpb $32, (%rdi)
-    je .Lets_byte
-    cmpb $9, (%rdi)
-    je .Lets_byte
-    cmpb $10, (%rdi)
-    je .Lets_byte
+    gas_je_any b, (%rdi), .Lets_byte, $32, $9, $10
     cmpb $13, (%rdi)
     jne .Lets_done
 .Lets_byte:
@@ -337,14 +333,7 @@ et_first_path:
     cmpb $'9', %al
     jbe .Leta_path_byte
 .Leta_punctuation:
-    cmpb $' ', %al
-    je .Leta_path_byte
-    cmpb $'/', %al
-    je .Leta_path_byte
-    cmpb $'-', %al
-    je .Leta_path_byte
-    cmpb $'_', %al
-    je .Leta_path_byte
+    gas_je_any b, %al, .Leta_path_byte, $' ', $'/', $'-', $'_'
     cmpb $'.', %al
     jne .Letp_no
     cmpb $'.', (%rsi)
@@ -605,10 +594,7 @@ ouro_external_followup_args:
     ja .Letf_no
     lodsb
     gas_test_jz b, %al, .Letf_name_end
-    cmpb $'/', %al
-    je .Letf_no
-    cmpb $96, %al
-    je .Letf_no
+    gas_je_any b, %al, .Letf_no, $'/', $96
     stosb
     jmp .Letf_byte
 .Letf_name_end:

@@ -1,3 +1,4 @@
+.include "asmr-reuse/gas-macros/gas_je_any.inc"
 .include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -94,12 +95,7 @@ ouro_infill_request:
     gas_test_jz b, %al, .Lir_parse
     cmpb $32, %al
     jae .Lir_copy_next
-    cmpb $9, %al
-    je .Lir_copy_next
-    cmpb $10, %al
-    je .Lir_copy_next
-    cmpb $13, %al
-    je .Lir_copy_next
+    gas_je_any b, %al, .Lir_copy_next, $9, $10, $13
     cmpb $30, %al
     jne .Lir_bad
 .Lir_copy_next:
