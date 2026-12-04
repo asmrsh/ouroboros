@@ -2724,20 +2724,14 @@ ouro_state_load:
     syscall
     cmpl  $SNAP_MAGIC, 0(%rbx)
     jne   .Losl_invalid
-    cmpq  $SNAP_ENGINE_BYTES, %r14
-    je    .Losl_legacy
-    cmpq  $SNAP_MODEL_BYTES, %r14
-    je    .Losl_model_legacy
+    gas_je_cases q, %r14, $SNAP_ENGINE_BYTES, .Losl_legacy, $SNAP_MODEL_BYTES, .Losl_model_legacy
 .if OURO_MIND_UTF8
     cmpq  $SNAP_MAX_BYTES, %r14
     je    .Losl_unicode_tools_dialogue
     cmpq  $SNAP_UNICODE_TOOLS_BYTES, %r14
     je    .Losl_unicode_tools
 .endif
-    cmpq  $SNAP_TOOLS_DIALOGUE_BYTES, %r14
-    je    .Losl_tools_dialogue
-    cmpq  $SNAP_TOOLS_BYTES, %r14
-    je    .Losl_tools
+    gas_je_cases q, %r14, $SNAP_TOOLS_DIALOGUE_BYTES, .Losl_tools_dialogue, $SNAP_TOOLS_BYTES, .Losl_tools
     cmpq  $SNAP_DIALOGUE_BYTES, %r14
     je    .Losl_dialogue
     cmpq  $SNAP_TOTAL_BYTES, %r14

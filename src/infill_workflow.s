@@ -138,10 +138,7 @@ ouro_infill_request:
     leaq 1(%rcx), %rdx
     movq %rdx, %r8
 .Lir_suffix:
-    cmpb $0, (%r8)
-    je .Lir_format
-    cmpb $30, (%r8)
-    je .Lir_bad
+    gas_je_cases b, (%r8), $0, .Lir_format, $30, .Lir_bad
     incq %r8
     jmp .Lir_suffix
 .Lir_format:
@@ -273,10 +270,7 @@ ouro_infill_request:
     leaq 1(%r14,%rax), %r14
     jmp .Lir_find_span
 .Lir_found_span:
-    cmpl $0, 16(%rsp)
-    je .Lir_next_span
-    cmpl $2, 16(%rsp)
-    je .Lir_stale
+    gas_je_cases l, 16(%rsp), $0, .Lir_next_span, $2, .Lir_stale
     cmpq $3, 32(%rsp)
     jne .Lir_return_span
     leaq infill_request_context(%rip), %rdi
@@ -334,10 +328,7 @@ ouro_infill_request:
 infill_separator:
     xorl %eax, %eax
 .Lis_byte:
-    cmpb $0, (%rdi)
-    je .Lis_done
-    cmpb $30, (%rdi)
-    je .Lis_found
+    gas_je_cases b, (%rdi), $0, .Lis_done, $30, .Lis_found
     incq %rdi
     jmp .Lis_byte
 .Lis_found:

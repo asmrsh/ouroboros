@@ -1863,10 +1863,7 @@ mind_utf8_append:
     cmpb  $0xe0, %sil
     jb    .Lmua_done
     incb  (%rdi)
-    cmpb  $0xe0, %sil
-    je    .Lmua_three_low
-    cmpb  $0xed, %sil
-    je    .Lmua_three_high
+    gas_je_cases b, %sil, $0xe0, .Lmua_three_low, $0xed, .Lmua_three_high
     cmpb  $0xf0, %sil
     jb    .Lmua_done
     incb  (%rdi)
@@ -3006,10 +3003,7 @@ ouro_mind_print_demo:
     movq  %r13, %rax
     # Map 0->0("hi"), 1->2("add 7 5"), 2->4("eval 42"), 3->7("status")
     gas_test_jz q, %r13, .Lmpd_i0
-    cmpq  $1, %r13
-    je    .Lmpd_i1
-    cmpq  $2, %r13
-    je    .Lmpd_i2
+    gas_je_cases q, %r13, $1, .Lmpd_i1, $2, .Lmpd_i2
     movq  $7, %rax
     jmp   .Lmpd_go
 .Lmpd_i0:
