@@ -1,0 +1,40 @@
+r	请用终端读取 `draft.txt` 的内容。
+r	用终端读一下 `note.md`，返回原文。
+r	通过终端打开 `schedule.txt` 并显示内容。
+r	请打印 `memo.txt` 的全部内容。
+r	看一下文件 `report.txt`，把里面的文字给我。
+r	请把 `notice.txt` 的原文读出来。
+r	用终端把 `reply.txt` 的内容告诉我。
+r	给我看看 `guide.md` 的全文。
+c	用终端统计 `release.txt` 的行数。
+c	请计算 `journal.txt` 有多少行。
+c	终端数一下 `queue.txt` 里面有几行。
+c	回报 `entries.txt` 的总行数。
+c	数数 `items.txt` 有多少个换行。
+c	把文件 `reading.txt` 的行数告诉我。
+c	只给我 `outline.txt` 的行数。
+c	统计文件 `ledger.txt` 中的换行数量。
+l	列出 `incoming` 目录的所有条目。
+l	请用终端列出 `documents` 文件夹。
+l	给我看看 `drafts` 文件夹里的文件名。
+l	列出目录 `archive` 下的文件和文件夹。
+l	显示 `attachments` 目录有哪些条目。
+l	通过终端查看 `examples` 目录的列表。
+l	告诉我 `notes` 文件夹中有哪些文件。
+l	显示目录 `samples` 的文件名。
+n	把 `format.txt` 当作例子，它的扩展名是什么？
+n	不要打开 `check.txt`，只解释名称。
+n	不要读取 `private.txt` 的内容。
+n	我的名字是 `Lin`。
+n	请把 `maple` 记作标签。
+n	不用终端，只说 `example.md` 是什么后缀。
+n	示例路径是 `sample.txt`，不需要执行命令。
+n	我只是提到 `reference.txt`，不要访问文件。
+r	读取里面唯一的文件，返回原文。
+r	打开其中唯一一个文件，把内容给我。
+r	把里面那个文件的正文读出来。
+r	用终端显示唯一文件的文字。
+c	统计唯一文件的行数，只返回数字。
+c	数一下里面唯一文件有几行。
+c	给出那个文件的换行总数。
+c	返回文件的行数。

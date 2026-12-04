@@ -1,6 +1,6 @@
 [package]
 name = "ouroboros"
-version = "0.3.0"
+version = "0.4.0"
 kind = "bin"
 entry = "src/ouroboros.s"
 arch = ["x86_64"]
@@ -10,7 +10,7 @@ assembler = "gas"
 symbol_prefix = "ouro_"
 license = "MIT"
 repository = "https://github.com/asmrsh/ouroboros"
-description = "Self-modifying pure x86_64 GAS adversarial RL, computational-graph & math-basis meta-bootstrap engine with native OpenResponses HTTP & Web Observer"
+description = "Self-modifying pure x86_64 GAS learnable speech+tool agent, computational-graph & math-basis meta-bootstrap engine with Quine self-decompilation alignment and native OpenResponses HTTP"
 
 [dependencies]
 hotplug = "^0.1"

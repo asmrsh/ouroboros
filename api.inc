@@ -8,6 +8,41 @@
 .extern ouro_jit_compile             # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern ouro_http_init               # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern ouro_http_close              # in: none | clobber: rax, rcx, rdi, r11 | ret: rax
+.extern ouro_http_wait               # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern ouro_http_poll               # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern ouro_mind_state_store        # in: rdi | clobber: rax, rcx, rsi, rdi | ret: void
+.extern ouro_mind_state_load         # in: rdi | clobber: rax, rcx, rdx, rsi, rdi | ret: rax
+.extern ouro_mind_read_state_load    # in: rdi | clobber: rax, rcx, rsi, rdi | ret: rax
+.extern ouro_external_read_args      # in: rdi, rsi, rdx, rcx | clobber: SysV volatile registers | ret: rax
+.extern ouro_external_result         # in: rdi, rsi, rdx, rcx | clobber: SysV volatile registers | ret: rax
+.extern ouro_external_prior_result   # in: rdi, rsi, rdx, rcx | clobber: SysV volatile registers | ret: rax
+.extern ouro_external_exec_available # in: rdi, rsi | clobber: SysV volatile registers | ret: rax
+.extern ouro_external_followup_args  # in: rdi, rsi, rdx, rcx, r8 | clobber: SysV volatile registers | ret: rax
+.extern ouro_dialogue_prompt         # in: rdi, rsi, rdx, rcx | clobber: SysV volatile registers | ret: rax
+.extern ouro_json_skip_space         # in: rdi=cursor, rsi=end | ret: rdi=next byte
+.extern ouro_json_next_object        # in: rdi=cursor, rsi=end | ret: rax=object, rdx=object end, rcx=next object cursor
+.extern ouro_json_string_is          # in: rdi=value, rsi=literal, rdx=end | ret: rax=match
+.extern ouro_dialogue_span           # in: rdi | clobber: rax, rcx, rdx, rdi, rsi, r8, r9, r10, r11 | ret: rax, rdx
+.extern ouro_mind_load_language      # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r11 | ret: rax
+.extern ouro_mind_complete_language  # in: rdi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern ouro_mind_observe_prompt     # in: none | clobber: rax, rcx, rsi, rdi | ret: void
+.extern ouro_mind_encode_prompt      # in: rdi, rsi | clobber: SysV volatile registers | ret: void
+.extern ouro_mind_infer_scored       # in: rdi | clobber: SysV volatile registers | ret: rax
+.extern ouro_mind_infer_evidence_scored # in: rdi=prompt, rsi=evidence, rdx=byte length | ret: rax=reply length or -1
+.extern ouro_external_plan_exchange  # in: rdi=body, rsi=length, rdx=prompt, rcx=reply, r8=args | ret: rax=byte count or error, rdx=tool flag
+.extern ouro_utf8_text_prefix        # in: rdi=text, rsi=byte length | ret: rax=valid prefix length
+.extern ouro_mind_relu_limit         # in: none | clobber: flags | ret: rax=active ReLU saturation point
+.extern ouro_infill_prompt           # in: rdi, rsi, rdx | clobber: SysV volatile registers | ret: rax
+.extern ouro_infill_candidates       # in: rdi, rsi, rdx | clobber: SysV volatile registers | ret: rax
+.extern ouro_infill_request          # in: rdi, rsi, rdx, rcx, r8, r9 | clobber: SysV volatile registers | ret: rax, rdx
+.extern ouro_infill_load_guard       # in: rdi=TSV path | clobber: SysV volatile registers | ret: rax=anchor count or -1
+.extern ouro_reply_search            # in: rdi, rsi | clobber: SysV volatile registers | ret: rax, rdx, rcx, r8
+.extern ouro_reply_arch_search       # in: rdi=train TSV, rsi=validation TSV, edx=training mode, rcx=selection TSV or 0 | clobber: SysV volatile registers | ret: rax=status, rdx=validation rows, rcx=weight-only hits
+.extern ouro_mind_begin_reply        # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8 | ret: void
+.extern ouro_mind_keep_prompt        # in: none | clobber: rax, rcx, rsi, rdi | ret: void
+.extern ouro_mind_dialogue_head      # in: none | clobber: rax, rcx | ret: rax
+.extern ouro_mind_logits_at          # in: rdi | clobber: SysV volatile registers | ret: rax
+.extern ouro_mind_update_readout_at  # in: rdi, rsi, rdx | clobber: SysV volatile registers | ret: void
+.extern ouro_text_corpus             # in: rdi, rsi, rdx | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax, rdx
 
 .endif

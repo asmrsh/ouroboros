@@ -3,6 +3,7 @@
 
 .include "hotplug/hotplug.inc"
 .include "jit/jit.inc"
+.include "include/ouroboros/mind-state.inc"
 
 .equ SYS_READ,          0
 .equ SYS_WRITE,         1
@@ -10,8 +11,11 @@
 .equ SYS_CLOSE,         3
 .equ SYS_RT_SIGACTION,  13
 .equ SYS_RT_SIGRETURN,  15
+.equ SYS_GETPID,        39
 .equ SYS_EXIT,          60
+.equ SYS_FSYNC,         74
 .equ SYS_RENAME,        82
+.equ SYS_UNLINK,        87
 .equ SYS_CLOCK_GETTIME, 228
 .equ CLOCK_MONOTONIC,   1
 
@@ -20,11 +24,25 @@
 .equ SIG_TERM,          15
 .equ SA_RESTORER,       0x04000000
 .equ O_RDONLY,          0
-.equ O_WR_CREAT_TRUNC,  0x241           # O_WRONLY|O_CREAT|O_TRUNC
+.equ O_WR_CREAT_EXCL,   0xc1            # O_WRONLY|O_CREAT|O_EXCL
 .equ FILE_MODE_0644,    0x1A4           # 0644
 .equ SNAP_MAGIC,        0x4F52554F      # "OURO" little-endian
-.equ SNAP_VERSION,      2
-.equ SNAP_TOTAL_BYTES,  4944
+.equ SNAP_OLD_VERSION,  2
+.equ SNAP_BYTE_SHAPE,   OURO_MIND_CODE * (256 + MIND_HID*16) + OURO_MIND_UTF8 * 65536
+.equ SNAP_MIND_VERSION, SNAP_BYTE_SHAPE + 3
+.equ SNAP_VERSION,      SNAP_BYTE_SHAPE + 4
+.equ SNAP_DIALOGUE_VERSION, SNAP_BYTE_SHAPE + 5
+.equ SNAP_TOOLS_VERSION,    SNAP_BYTE_SHAPE + 6
+.equ SNAP_UNICODE_TOOLS_VERSION, SNAP_BYTE_SHAPE + 7
+.equ SNAP_ENGINE_BYTES, 4944
+.equ SNAP_MODEL_BYTES,  SNAP_ENGINE_BYTES + MIND_STATE_BYTES
+.equ SNAP_TOTAL_BYTES,  SNAP_MODEL_BYTES + MIND_READ_BYTES
+.equ SNAP_DIALOGUE_BYTES, SNAP_TOTAL_BYTES + MIND_HEAD_BYTES
+.equ SNAP_TOOLS_BYTES, SNAP_TOTAL_BYTES + MIND_TOOL_EXT_BYTES
+.equ SNAP_TOOLS_DIALOGUE_BYTES, SNAP_DIALOGUE_BYTES + MIND_TOOL_EXT_BYTES
+.equ SNAP_UNICODE_TOOLS_BYTES, SNAP_TOOLS_BYTES + MIND_TOOL_UNICODE_BYTES
+.equ SNAP_MAX_BYTES, SNAP_TOOLS_DIALOGUE_BYTES + MIND_TOOL_UNICODE_BYTES
+.equ SNAP_PATH_BYTES,   4096
 .equ BASIS_SLOTS,       4
 
 .equ GENOME_INSNS,      8
@@ -45,15 +63,42 @@
 .equ NN_OUT,            16
 
 .section .rodata
-ou_ver:        .ascii "ouroboros 0.3.0 (x86_64-linux-gas, neural-guided hotplug+jit + atomic checkpoint)\n"
+ou_ver:        .ascii "ouroboros 0.4.0 (x86_64-linux-gas, learnable speech+tool mind, self-modifying arch+graph+basis, OpenResponses)\n"
 .equ ou_ver_len, . - ou_ver
 ou_help:
-    .ascii "Usage: ouroboros [--gens N] [--seed S] [--state FILE] [--save-every-s SEC] [--version] [--help]\n"
-    .ascii "  Pure x86_64 assembly neural-guided adversarial Proposer/Solver co-evolution.\n"
+    .ascii "Usage: ouroboros [--gens N] [--seed S] [--state FILE] [--mind-weights FILE] [--save-every-s SEC] [--serve PORT] [--version] [--help]\n"
+    .ascii "  Pure x86_64 assembly learnable speech+tool agent & self-modifying adversarial RL.\n"
     .ascii "  --gens 0            Run continuously until SIGINT/SIGTERM (Ctrl-C / kill).\n"
     .ascii "  --state FILE        Resume from FILE if present; atomically save on exit/signal.\n"
+    .ascii "  --mind-weights FILE Load OULM weights when starting without a checkpoint.\n"
     .ascii "  --save-every-s SEC  Optional low-frequency periodic save (0 = save on exit only).\n"
-    .ascii "  Memory is hard-capped (~260 KB); zero disk I/O during normal evolution.\n"
+    .ascii "  --serve PORT        Start native OpenResponses (POST /v1/responses).\n"
+    .ascii "  --serve-only        Serve the loaded model without automatic evolution (requires --serve).\n"
+    .ascii "  --transformer-weights FILE   Serve Qwen3 ASML weights in a transformer-enabled build.\n"
+    .ascii "  --transformer-threads N      Set 1 to 64 CPU inference threads (default 6).\n"
+    .ascii "  --transformer-live          Learn a private readout from matched terminal receipts.\n"
+    .ascii "  --transformer-live-state FILE  Persist validated readout updates (requires --transformer-live).\n"
+    .ascii "  --text-train FILE  Run native next-character training on a text corpus.\n"
+    .ascii "  --text-eval FILE   Score a text corpus without updates, after training if specified.\n"
+    .ascii "  --train-core       Backpropagate through ReLU with Vanilla or Residual recurrence.\n"
+    .ascii "  --text-softmax    Train token probabilities with fixed-point softmax.\n"
+    .ascii "  --reply-eval       Score complete generated replies with --text-eval and --dialogue-tsv.\n"
+    .ascii "  --accept-reply-gain  Save the training result only if the reply score improves.\n"
+    .ascii "  --reply-search N   Try N reward-scored output weight mutations.\n"
+    .ascii "  --reply-arch-search  Adapt native architecture and weights, then validate both.\n"
+    .ascii "  --reply-select FILE  Rank architecture trials on a separate TSV.\n"
+    .ascii "  --dialogue-tsv     Read prompt<TAB>reply or <TAB>replay-text records.\n"
+    .ascii "  --evidence-tsv     Read prompt<TAB>evidence<TAB>reply with byte 0x1d as the copy target.\n"
+    .ascii "  --code-text        Train multiline source records separated by byte 0x1e.\n"
+    .ascii "  --infill-tsv       Train code with prefix, suffix and missing-span columns.\n"
+    .ascii "  --infill PREFIX SUFFIX  Generate the missing source span from a native checkpoint.\n"
+    .ascii "  --infill-candidates N   Emit up to N distinct NUL-delimited spans with --infill.\n"
+    .ascii "  --infill-guard FILE     Preserve baseline-correct infill TSV rows with --serve-only.\n"
+    .ascii "  --keep-prompt      Retain prompt state throughout each dialogue reply.\n"
+    .ascii "  --pool-prompt      Condition replies on the mean of all prompt states.\n"
+    .ascii "  --separate-dialogue-head  Fine-tune a separate output layer for replies.\n"
+    .ascii "  ouroboros --language-weights FILE PREFIX [PREFIX ...]\n"
+    .ascii "                      Complete English text with pretrained weights.\n"
 .equ ou_help_len, . - ou_help
 
 ou_f_ver1:     .asciz "--version"
@@ -63,11 +108,75 @@ ou_f_help2:    .asciz "-h"
 ou_f_gens:     .asciz "--gens"
 ou_f_seed:     .asciz "--seed"
 ou_f_state:    .asciz "--state"
+ou_f_mind_weights: .asciz "--mind-weights"
+ou_mind_weights_error: .asciz "Expected a valid OULM file for --mind-weights.\n"
+ou_f_language: .asciz "--language-weights"
+ou_language_error: .ascii "Expected a valid language weights file and at least one prefix.\n"
+.equ ou_language_error_len, . - ou_language_error
+ou_language_eol: .asciz "\n"
 ou_f_save_s:   .asciz "--save-every-s"
 ou_f_serve:    .asciz "--serve"
+ou_f_serve_only: .asciz "--serve-only"
+ou_f_transformer: .asciz "--transformer-weights"
+ou_f_transformer_threads: .asciz "--transformer-threads"
+ou_transformer_threads_error: .asciz "--transformer-threads requires an integer from 1 to 64.\n"
+ou_f_transformer_live: .asciz "--transformer-live"
+ou_f_transformer_live_state: .asciz "--transformer-live-state"
+ou_transformer_error: .asciz "Cannot serve Transformer weights. Use a transformer-enabled build, --serve-only, and a valid Qwen3 ASML file on an AVX2/FMA/F16C CPU.\n"
+ou_serve_error:  .asciz "Cannot start the native Open Responses listener. Check --serve PORT.\n"
+ou_f_text_train: .asciz "--text-train"
+ou_f_text_eval:  .asciz "--text-eval"
+ou_f_train_core: .asciz "--train-core"
+ou_f_text_softmax: .asciz "--text-softmax"
+ou_f_reply_eval: .asciz "--reply-eval"
+ou_f_reply_gain: .asciz "--accept-reply-gain"
+ou_f_reply_search: .asciz "--reply-search"
+ou_f_reply_arch_search: .asciz "--reply-arch-search"
+ou_f_reply_select: .asciz "--reply-select"
+ou_f_dialogue_tsv: .asciz "--dialogue-tsv"
+ou_f_evidence_tsv: .asciz "--evidence-tsv"
+ou_evidence_error: .asciz "--evidence-tsv requires prompt, evidence and reply columns and runs separately from code or infill TSV.\n"
+ou_f_code_text: .asciz "--code-text"
+ou_f_infill_tsv: .asciz "--infill-tsv"
+ou_f_infill: .asciz "--infill"
+ou_f_infill_candidates: .asciz "--infill-candidates"
+ou_f_infill_guard: .asciz "--infill-guard"
+ou_infill_guard_error: .asciz "--infill-guard requires code-byte serving with --serve-only and a valid infill TSV of up to 64 rows with at least one baseline-correct span.\n"
+ou_infill_candidate_error: .ascii "--infill-candidates requires --infill and a count from 1 to 16.\n"
+.equ ou_infill_candidate_error_len, . - ou_infill_candidate_error
+ou_infill_error: .ascii "Code infill requires a code-byte build, a matching checkpoint, and a bounded prefix and suffix.\n"
+.equ ou_infill_error_len, . - ou_infill_error
+ou_infill_failed: .ascii "The model did not finish a source span within its output limit.\n"
+.equ ou_infill_failed_len, . - ou_infill_failed
+ou_f_keep_prompt: .asciz "--keep-prompt"
+ou_f_pool_prompt: .asciz "--pool-prompt"
+ou_f_dialogue_head: .asciz "--separate-dialogue-head"
+ou_text_train_report: .asciz "[text:train] "
+ou_text_eval_report: .asciz "[text:eval] "
+ou_reply_eval_report: .asciz "[reply:eval] "
+ou_reply_base_report: .asciz "[reply:base] "
+ou_reply_weight_report: .asciz "[reply:weights-only] "
+ou_reply_arch_none: .asciz "Architecture search found no selection gain. Candidate discarded.\n"
+ou_reply_arch_discard: .asciz "Architecture candidate did not beat both validation baselines. Candidate discarded.\n"
+ou_reply_arch_error: .asciz "--reply-arch-search requires a saved model, dialogue or infill TSV training and validation, and no other search. --reply-select takes a TSV path and requires --reply-arch-search.\n"
+ou_reply_train_report: .asciz "[reply:train] "
+ou_reply_train_prefix: .asciz "[reply:prefix-bytes] "
+ou_reply_mutations: .asciz "[reply:mutations-accepted] "
+ou_reply_discard: .asciz "Reply score did not improve. Candidate discarded.\n"
+ou_reply_error: .asciz "Reply evaluation requires --dialogue-tsv and --text-eval. Saving by reply gain also requires --text-train and --state.\n"
+ou_reply_search_error: .asciz "Reply search takes a positive trial count and uses the output layer alone. Choose it separately from --train-core and --text-softmax.\n"
+ou_text_slash: .asciz "/"
+ou_text_error: .asciz "Text mode requires a valid corpus and runs separately from serving. Dialogue TSV requires one tab and a nonempty target per record. Core training supports ReLU with Vanilla and Residual recurrence.\n"
 
-ou_banner:     .ascii "=== ouroboros v0.3.0 | pure x86_64 neural-guided self-modifying RL (CPU) ===\n"
+ou_banner:     .ascii "=== ouroboros v0.4.0 | pure x86_64 learnable speech+tool agent + self-modifying arch (CPU) ===\n"
 .equ ou_banner_len, . - ou_banner
+ou_mind_lbl_init:    .asciz "init"
+ou_mind_lbl_trained: .asciz "trained"
+ou_mind_arch_1:      .asciz "  [mind] ARCH_HOTPLUG #"
+ou_mind_arch_2:      .asciz " act="
+ou_mind_arch_3:      .asciz " rec="
+ou_mind_arch_4:      .asciz " acc="
+ou_mind_arch_5:      .asciz "% score="
 ou_resumed_1:  .asciz "[state] resumed from "
 ou_resumed_2:  .asciz " (gen="
 ou_resumed_3:  .asciz " concepts="
@@ -77,7 +186,9 @@ ou_saved_1:    .asciz "[state] saved "
 ou_saved_2:    .asciz " bytes -> "
 ou_saved_3:    .asciz " (atomic)\n"
 ou_sig_msg:    .asciz "[signal] graceful shutdown requested; flushing state...\n"
-ou_tmp_sfx:    .asciz ".tmp"
+ou_tmp_sfx:    .ascii ".tmp."
+ou_state_bad:  .asciz "Cannot load the native checkpoint.\n"
+ou_state_save_bad: .asciz "Cannot save the native checkpoint.\n"
 ou_gen_pre:    .asciz "[gen "
 ou_gen_mid1:   .asciz "] zpd="
 ou_gen_mid2:   .asciz " sig=0x"
@@ -149,7 +260,9 @@ jit_sn_prol:
 # Branchless native x86_64 activation JIT templates: act(rdi=x) -> rax in [0, 128]
 jit_act_relu:
     .byte 0x48, 0x89, 0xF8, 0x31, 0xC9, 0x48, 0x85, 0xC0, 0x48, 0x0F, 0x48, 0xC1
-    .byte 0xB9, 0x80, 0x00, 0x00, 0x00, 0x48, 0x39, 0xC8, 0x48, 0x0F, 0x4F, 0xC1, 0xC3
+    .byte 0xB9
+    .long MIND_RELU_JIT_LIMIT
+    .byte 0x48, 0x39, 0xC8, 0x48, 0x0F, 0x4F, 0xC1, 0xC3
 .equ jit_act_relu_len, . - jit_act_relu
 
 jit_act_abs:
@@ -208,16 +321,52 @@ ouro_graph_rewrites:
 ou_graph_rewrites:   .skip 8          # total neural computational graph hotplug rewrites
 ouro_graph_best_score:
 ou_graph_best_score: .skip 8          # best meta-graph fitness score
-ou_serve_port:       .skip 8          # native OpenResponses + Web Observer HTTP port (0 = off)
+ou_serve_port:       .skip 8          # native OpenResponses HTTP port (0 = off)
 
 ouro_stop_requested:
 ou_stop_requested:   .skip 8          # set by SIGINT/SIGTERM/SIGHUP handler (async-signal-safe)
 ou_state_path:       .skip 8          # pointer to --state FILE (0 = disabled)
+ou_mind_weights_path: .skip 8
+ou_serve_only:        .skip 8
+.globl ouro_transformer_weights
+ouro_transformer_weights: .skip 8
+.globl ouro_transformer_threads
+ouro_transformer_threads: .skip 8
+.globl ouro_transformer_live
+ouro_transformer_live: .skip 8
+.globl ouro_transformer_live_state
+ouro_transformer_live_state: .skip 8
+ou_text_train_path:   .skip 8
+ou_text_eval_path:    .skip 8
+ou_dialogue_tsv:      .skip 8
+ou_prompt_mode:       .skip 1
+.balign 8
+ou_dialogue_head:     .skip 8
+ou_train_core:        .skip 8
+ou_reply_eval:         .skip 8
+ou_reply_gain:         .skip 8
+ou_reply_trials:       .skip 8
+ou_reply_arch_search:  .skip 8
+ou_reply_select_path:   .skip 8
+ou_reply_weight_hits:  .skip 8
+ou_infill_prefix:      .skip 8
+ou_infill_suffix:      .skip 8
+ou_infill_guard_path:  .skip 8
+ou_infill_context:     .skip MIND_CONTEXT_BYTES
+ou_infill_limit:       .skip 8
+ou_infill_set:         .skip MIND_INFILL_CANDIDATES*(MIND_REPLY_MAX+1)
+ou_reply_base_hits:    .skip 8
+ou_reply_base_total:   .skip 8
+ou_exit_status:       .skip 8
 ou_save_every_ms:    .skip 8          # optional periodic save interval in ms (0 = exit/signal only)
 ou_last_save_ms:     .skip 8          # timestamp of last checkpoint save
 
+.globl ouro_cur_jit
+ouro_cur_jit:
 ou_cur_jit:          .skip 8
 ou_cur_jit_owned:    .skip 8          # 1 if ou_cur_jit is NOT stored in archive_jits
+.globl ouro_cur_fn
+ouro_cur_fn:
 ou_cur_fn:           .skip 8
 ou_hook_slot:        .skip 64         # hotplug_hook restore slot for ouro_active_solver
 
@@ -238,6 +387,8 @@ ou_prop_best:        .skip 32         # best Proposer candidate this gen
 ou_prop_targets:     .skip 64         # 8 * u64 targets for current challenge
 ou_cand_targets:     .skip 64         # 8 * u64 scratch targets
 
+.globl ouro_solv_best
+ouro_solv_best:
 ou_solv_best:        .skip 32         # current best Solver genome
 ou_solv_cand:        .skip 32         # scratch Solver mutant
 
@@ -262,8 +413,8 @@ ou_nn_w1:            .skip 512        # 8 * 16 * int32
 ou_nn_w2:            .skip 1024       # 16 * 16 * int32
 ou_nn_op_cnt:        .skip 64         # 16 * int32 (winning genome opcode histogram)
 ou_num_buf:          .skip 32
-ou_tmp_path:         .skip 256        # "<state>.tmp" scratch buffer
-ou_snap_buf:         .skip 5120       # fixed 5 KB atomic checkpoint buffer (zero heap alloc!)
+ou_tmp_path:         .skip SNAP_PATH_BYTES
+ou_snap_buf:         .skip SNAP_MAX_BYTES + 1
 
 .section .text
 
@@ -319,6 +470,7 @@ ouro_active_policy:
 # =============================================================================
 # Basic I/O & PRNG helpers (zero libc)
 # =============================================================================
+.globl ouro_write
 ouro_write:
     movq  $SYS_WRITE, %rax
     syscall
@@ -334,6 +486,7 @@ ouro_strlen:
 .Losl_d:
     ret
 
+.globl ouro_print
 ouro_print:
     pushq %rdi
     call  ouro_strlen
@@ -376,6 +529,7 @@ ouro_parse_u64:
 .Lopu_d:
     ret
 
+.globl ouro_print_u64
 ouro_print_u64:
     pushq %rbx
     movq  %rdi, %rax
@@ -454,6 +608,8 @@ ouro_now_ms:
     ret
 
 # xorshift64* PRNG -> rax
+.globl ouro_rng_next
+ouro_rng_next:
 ouro_rand:
     movq  ou_rng_state(%rip), %rax
     movq  %rax, %rcx
@@ -1325,6 +1481,7 @@ ouro_emit_rr:
     ret
 
 .globl ouro_jit_compile
+.globl ouro_jit_compile
 ouro_jit_compile:
     pushq %rbp
     movq  %rsp, %rbp
@@ -2134,6 +2291,7 @@ ouro_nn_run_compiled:
     ret
 
 # ouro_act_jit_compile(rdi=act_kind, rsi=basis_slot) -> rax=jit_buf, rdx=fn_ptr
+.globl ouro_act_jit_compile
 ouro_act_jit_compile:
     pushq %r12
     pushq %r13
@@ -2147,7 +2305,7 @@ ouro_act_jit_compile:
     jz    .Loaj_fail
     movq  %rax, %r14            # jit_buf
 
-    cmpq  $0, %r12
+    testq %r12, %r12
     je    .Loaj_relu
     cmpq  $1, %r12
     je    .Loaj_abs
@@ -2602,7 +2760,11 @@ ouro_evolve_graph:
 
     leaq  ou_graph_genome(%rip), %rdi
     call  ouro_eval_graph_score
-    movq  %rax, %r12            # old_score
+    movq  %rax, %rdi
+    movzbl ou_graph_genome+1(%rip), %esi
+    shlq  $3, %rsi              # skip topology MDL description cost (0..24B)
+    call  ouro_mdl_score
+    movq  %rax, %r12            # old_score (MDL-adjusted)
     movq  %rax, %r13            # best_score
     xorq  %r14, %r14            # improved = 0
     xorq  %r15, %r15            # trial = 0
@@ -2667,6 +2829,10 @@ ouro_evolve_graph:
 .Loeg_eval:
     leaq  ou_graph_cand(%rip), %rdi
     call  ouro_eval_graph_score
+    movq  %rax, %rdi
+    movzbl ou_graph_cand+1(%rip), %esi
+    shlq  $3, %rsi              # skip topology MDL description cost (0..24B)
+    call  ouro_mdl_score
     cmpq  %r13, %rax
     jbe   .Loeg_next
     movq  %rax, %r13
@@ -2864,16 +3030,18 @@ ouro_memcpy:
 .Lomc_d:
     ret
 
-# ouro_state_save() — Atomically flushes 4944-byte snapshot to <state>.tmp then rename()!
+# ouro_state_save() — Write and sync a same-directory temporary file, then rename.
 ouro_state_save:
     pushq %rbx
     pushq %r12
     pushq %r13
+    pushq %r14
+    subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
     testq %r12, %r12
     jz    .Loss_done
 
-    # Pack complete state into fixed BSS ou_snap_buf (4944 bytes, zero heap alloc)
+    # Pack the engine and mind into the fixed checkpoint buffer.
     leaq  ou_snap_buf(%rip), %rbx
     movl  $SNAP_MAGIC, 0(%rbx)
     movl  $SNAP_VERSION, 4(%rbx)
@@ -2941,12 +3109,34 @@ ouro_state_save:
     movq  $512, %rdx
     call  ouro_memcpy
 
-    # Build "<state_path>.tmp" in ou_tmp_path (fallback to state_path if >= 250B)
+    leaq  SNAP_ENGINE_BYTES(%rbx), %rdi
+    call  ouro_mind_state_store
+    movq  $SNAP_TOTAL_BYTES, %r14
+    cmpb  $0, ouro_mind_dialogue_enabled(%rip)
+    je    .Loss_tool_heads
+    movl  $SNAP_DIALOGUE_VERSION, 4(%rbx)
+    leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
+    leaq  ouro_mind_dialogue_weights(%rip), %rsi
+    movq  $MIND_HEAD_BYTES, %rdx
+    call  ouro_memcpy
+    movq  $SNAP_DIALOGUE_BYTES, %r14
+.Loss_tool_heads:
+    cmpl  $2, ouro_mind_read_weights+(MIND_READ_WORDS-1)*4(%rip)
+    jne   .Loss_path
+    movl  $(SNAP_TOOLS_VERSION+OURO_MIND_UTF8), 4(%rbx)
+    leaq  (%rbx,%r14), %rdi
+    leaq  ouro_mind_tool_heads(%rip), %rsi
+    movq  $(MIND_TOOL_EXT_BYTES+MIND_TOOL_UNICODE_BYTES), %rdx
+    call  ouro_memcpy
+    addq  $(MIND_TOOL_EXT_BYTES+MIND_TOOL_UNICODE_BYTES), %r14
+
+.Loss_path:
+    # Reserve the ".tmp." suffix, eight PID hex digits and a NUL terminator.
     movq  %r12, %rdi
     call  ouro_strlen
     movq  %rax, %r13
-    cmpq  $250, %r13
-    jae   .Loss_direct
+    cmpq  $(SNAP_PATH_BYTES - 14), %r13
+    ja    .Loss_error
     leaq  ou_tmp_path(%rip), %rdi
     movq  %r12, %rsi
     movq  %r13, %rdx
@@ -2954,44 +3144,72 @@ ouro_state_save:
     leaq  ou_tmp_path(%rip), %rdi
     addq  %r13, %rdi
     leaq  ou_tmp_sfx(%rip), %rsi
-    movq  $5, %rdx              # ".tmp\0"
+    movq  $5, %rdx
     call  ouro_memcpy
+    leaq  5(%rdi), %r8
+    movl  $SYS_GETPID, %eax
+    syscall
+    leaq  ou_hex(%rip), %rsi
+    movl  $8, %ecx
+.Loss_pid_digit:
+    movl  %eax, %edx
+    andl  $15, %edx
+    movb  (%rsi,%rdx), %dl
+    movb  %dl, -1(%r8,%rcx)
+    shrl  $4, %eax
+    decq  %rcx
+    jnz   .Loss_pid_digit
+    movb  $0, 8(%r8)
     leaq  ou_tmp_path(%rip), %r13
-    jmp   .Loss_open
-.Loss_direct:
-    movq  %r12, %r13
-
-.Loss_open:
     movq  $SYS_OPEN, %rax
     movq  %r13, %rdi
-    movq  $O_WR_CREAT_TRUNC, %rsi
+    movq  $O_WR_CREAT_EXCL, %rsi
     movq  $FILE_MODE_0644, %rdx
     syscall
     testq %rax, %rax
-    js    .Loss_done
+    js    .Loss_error
     movq  %rax, %rbx            # fd
 
+    xorl  %r8d, %r8d
+    leaq  ou_snap_buf(%rip), %r9
+.Loss_write:
     movq  $SYS_WRITE, %rax
     movq  %rbx, %rdi
-    leaq  ou_snap_buf(%rip), %rsi
-    movq  $SNAP_TOTAL_BYTES, %rdx
+    leaq  (%r9,%r8), %rsi
+    movq  %r14, %rdx
+    subq  %r8, %rdx
     syscall
-
+    cmpq  $-4, %rax
+    je    .Loss_write
+    testq %rax, %rax
+    jle   .Loss_close_error
+    addq  %rax, %r8
+    cmpq  %r14, %r8
+    jb    .Loss_write
+.Loss_sync:
+    movl  $SYS_FSYNC, %eax
+    movq  %rbx, %rdi
+    syscall
+    cmpq  $-4, %rax
+    je    .Loss_sync
+    testq %rax, %rax
+    js    .Loss_close_error
     movq  $SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
-
-    cmpq  %r12, %r13
-    je    .Loss_log
+    testq %rax, %rax
+    js    .Loss_unlink_error
     movq  $SYS_RENAME, %rax
     movq  %r13, %rdi
     movq  %r12, %rsi
     syscall
+    testq %rax, %rax
+    js    .Loss_unlink_error
 
 .Loss_log:
     leaq  ou_saved_1(%rip), %rdi
     call  ouro_print
-    movq  $SNAP_TOTAL_BYTES, %rdi
+    movq  %r14, %rdi
     call  ouro_print_u64
     leaq  ou_saved_2(%rip), %rdi
     call  ouro_print
@@ -2999,14 +3217,33 @@ ouro_state_save:
     call  ouro_print
     leaq  ou_saved_3(%rip), %rdi
     call  ouro_print
+    jmp   .Loss_done
+
+.Loss_close_error:
+    movl  $SYS_CLOSE, %eax
+    movq  %rbx, %rdi
+    syscall
+.Loss_unlink_error:
+    movl  $SYS_UNLINK, %eax
+    movq  %r13, %rdi
+    syscall
+.Loss_error:
+    leaq  ou_state_save_bad(%rip), %rdi
+    call  ouro_print
+    movq  $-1, %rax
+    jmp   .Loss_return
 
 .Loss_done:
+    xorl  %eax, %eax
+.Loss_return:
+    addq  $8, %rsp
+    popq  %r14
     popq  %r13
     popq  %r12
     popq  %rbx
     ret
 
-# ouro_state_load() -> rax = 1 if resumed, 0 if fresh start
+# ouro_state_load() -> rax = 1 if resumed, 0 if missing, -1 if invalid
 # Loads snapshot and rebuilds all native JIT Archive concepts, Math Basis primitives,
 # and hotplugs both `ouro_active_policy` and `ouro_active_solver`!
 ouro_state_load:
@@ -3014,6 +3251,7 @@ ouro_state_load:
     pushq %r12
     pushq %r13
     pushq %r14
+    subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
     testq %r12, %r12
     jz    .Losl_fresh
@@ -3023,30 +3261,130 @@ ouro_state_load:
     movq  $O_RDONLY, %rsi
     xorq  %rdx, %rdx
     syscall
+    cmpq  $-2, %rax             # ENOENT
+    je    .Losl_fresh
     testq %rax, %rax
-    js    .Losl_fresh
+    js    .Losl_invalid
     movq  %rax, %r13            # fd
-
+    leaq  ou_snap_buf(%rip), %rbx
+    xorl  %r14d, %r14d
+.Losl_read:
     movq  $SYS_READ, %rax
     movq  %r13, %rdi
-    leaq  ou_snap_buf(%rip), %rsi
-    movq  $SNAP_TOTAL_BYTES, %rdx
+    leaq  (%rbx,%r14), %rsi
+    movq  $(SNAP_MAX_BYTES + 1), %rdx
+    subq  %r14, %rdx
     syscall
-    movq  %rax, %r14            # bytes read
-
+    cmpq  $-4, %rax
+    je    .Losl_read
+    testq %rax, %rax
+    js    .Losl_read_error
+    jz    .Losl_close
+    addq  %rax, %r14
+    cmpq  $SNAP_MAX_BYTES, %r14
+    jbe   .Losl_read
+.Losl_read_error:
+    movq  $-1, %r14
+.Losl_close:
     movq  $SYS_CLOSE, %rax
     movq  %r13, %rdi
     syscall
-
-    cmpq  $SNAP_TOTAL_BYTES, %r14
-    jne   .Losl_fresh
-
-    leaq  ou_snap_buf(%rip), %rbx
     cmpl  $SNAP_MAGIC, 0(%rbx)
-    jne   .Losl_fresh
+    jne   .Losl_invalid
+    cmpq  $SNAP_ENGINE_BYTES, %r14
+    je    .Losl_legacy
+    cmpq  $SNAP_MODEL_BYTES, %r14
+    je    .Losl_model_legacy
+.if OURO_MIND_UTF8
+    cmpq  $SNAP_MAX_BYTES, %r14
+    je    .Losl_unicode_tools_dialogue
+    cmpq  $SNAP_UNICODE_TOOLS_BYTES, %r14
+    je    .Losl_unicode_tools
+.endif
+    cmpq  $SNAP_TOOLS_DIALOGUE_BYTES, %r14
+    je    .Losl_tools_dialogue
+    cmpq  $SNAP_TOOLS_BYTES, %r14
+    je    .Losl_tools
+    cmpq  $SNAP_DIALOGUE_BYTES, %r14
+    je    .Losl_dialogue
+    cmpq  $SNAP_TOTAL_BYTES, %r14
+    jne   .Losl_invalid
     cmpl  $SNAP_VERSION, 4(%rbx)
-    jne   .Losl_fresh
+    jne   .Losl_invalid
+    jmp   .Losl_read_head
+.Losl_dialogue:
+    cmpl  $SNAP_DIALOGUE_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+.Losl_load_dialogue:
+    leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
+    call  ouro_mind_load_dialogue_head
+    testq %rax, %rax
+    js    .Losl_invalid
+    jmp   .Losl_read_head
+.Losl_tools_dialogue:
+    cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+    xorl  %esi, %esi
+    jmp   .Losl_tool_dialogue_data
+.if OURO_MIND_UTF8
+.Losl_unicode_tools_dialogue:
+    cmpl  $SNAP_UNICODE_TOOLS_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+    movl  $1, %esi
+.endif
+.Losl_tool_dialogue_data:
+    leaq  SNAP_DIALOGUE_BYTES(%rbx), %rdi
+    call  ouro_mind_load_tool_heads
+    testq %rax, %rax
+    js    .Losl_invalid
+    jmp   .Losl_load_dialogue
+.Losl_tools:
+    cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+    xorl  %esi, %esi
+    jmp   .Losl_tool_data
+.if OURO_MIND_UTF8
+.Losl_unicode_tools:
+    cmpl  $SNAP_UNICODE_TOOLS_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+    movl  $1, %esi
+.endif
+.Losl_tool_data:
+    leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
+    call  ouro_mind_load_tool_heads
+    testq %rax, %rax
+    js    .Losl_invalid
+.Losl_read_head:
+    leaq  SNAP_MODEL_BYTES(%rbx), %rdi
+    call  ouro_mind_read_state_load
+    testq %rax, %rax
+    js    .Losl_invalid
+    cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
+    sete  %al
+.if OURO_MIND_UTF8
+    cmpl  $SNAP_UNICODE_TOOLS_VERSION, 4(%rbx)
+    sete  %dl
+    orb   %dl, %al
+.endif
+    cmpl  $2, ouro_mind_read_weights+(MIND_READ_WORDS-1)*4(%rip)
+    sete  %cl
+    cmpb  %al, %cl
+    jne   .Losl_invalid
+    jmp   .Losl_model
+.Losl_model_legacy:
+    cmpl  $SNAP_MIND_VERSION, 4(%rbx)
+    jne   .Losl_invalid
+.Losl_model:
+    leaq  SNAP_ENGINE_BYTES(%rbx), %rdi
+    call  ouro_mind_state_load
+    testq %rax, %rax
+    js    .Losl_invalid
+    jmp   .Losl_unpack
+.Losl_legacy:
+    cmpl  $SNAP_OLD_VERSION, 4(%rbx)
+    jne   .Losl_invalid
 
+.Losl_unpack:
     movq  8(%rbx), %rax
     movq  %rax, ou_rng_state(%rip)
     movq  16(%rbx), %rax
@@ -3163,6 +3501,14 @@ ouro_state_load:
     jmp   .Losl_reb_basis
 
 .Losl_reb_hooks:
+    # The mind may depend on a restored math basis.
+    cmpq  $0, ouro_mind_arch_rewrites(%rip)
+    je    .Losl_policy
+    call  ouro_mind_install_arch
+    testq %rax, %rax
+    jz    .Losl_policy
+    decq  ouro_mind_arch_rewrites(%rip)
+.Losl_policy:
     # Hotplug restored computational graph into `ouro_active_policy`
     leaq  ou_graph_genome(%rip), %rdi
     call  ouro_install_policy_graph
@@ -3181,6 +3527,8 @@ ouro_state_load:
     call  hotplug_hook
 
 .Losl_log:
+    cmpq  $0, ou_infill_prefix(%rip)
+    jne   .Losl_loaded
     leaq  ou_resumed_1(%rip), %rdi
     call  ouro_print
     movq  %r12, %rdi
@@ -3200,25 +3548,65 @@ ouro_state_load:
     leaq  ou_resumed_5(%rip), %rdi
     call  ouro_print
 
+.Losl_loaded:
     movq  $1, %rax
+    jmp   .Losl_done
+.Losl_invalid:
+    movq  $-1, %rax
+    jmp   .Losl_done
+.Losl_fresh:
+    xorq  %rax, %rax
+.Losl_done:
+    addq  $8, %rsp
     popq  %r14
     popq  %r13
     popq  %r12
     popq  %rbx
     ret
 
-.Losl_fresh:
-    xorq  %rax, %rax
-    popq  %r14
+# ouro_maybe_save() — checkpoint when the configured interval has elapsed
+ouro_maybe_save:
+    cmpq  $0, ou_save_every_ms(%rip)
+    je    .Loms_done
+    subq  $8, %rsp
+    call  ouro_now_ms
+    movq  %rax, %rcx
+    subq  ou_last_save_ms(%rip), %rcx
+    cmpq  ou_save_every_ms(%rip), %rcx
+    jb    .Loms_return
+    movq  %rax, ou_last_save_ms(%rip)
+    call  ouro_state_save
+.Loms_return:
+    addq  $8, %rsp
+.Loms_done:
+    ret
+
+# rdi=label, rax=correct, rdx=total
+ouro_print_text_score:
+    pushq %r12
+    pushq %r13
+    subq  $8, %rsp
+    movq  %rax, %r12
+    movq  %rdx, %r13
+    call  ouro_print
+    movq  %r12, %rdi
+    call  ouro_print_u64
+    leaq  ou_text_slash(%rip), %rdi
+    call  ouro_print
+    movq  %r13, %rdi
+    call  ouro_print_u64
+    leaq  ou_nl(%rip), %rdi
+    call  ouro_print
+    addq  $8, %rsp
     popq  %r13
     popq  %r12
-    popq  %rbx
     ret
 
 # =============================================================================
 # ENTRY POINT: _start
 # =============================================================================
 .globl _start
+.weak ouro_transformer_init, ouro_transformer_close
 _start:
     movq  0(%rsp), %r12         # argc
     leaq  8(%rsp), %r13         # argv
@@ -3235,6 +3623,12 @@ _start:
     cmpq  %r12, %rbx
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %r14
+
+    movq  %r14, %rdi
+    leaq  ou_f_language(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Llanguage
 
     movq  %r14, %rdi
     leaq  ou_f_ver1(%rip), %rsi
@@ -3279,6 +3673,12 @@ _start:
     jnz   .Lset_state
 
     movq  %r14, %rdi
+    leaq  ou_f_mind_weights(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_mind_weights
+
+    movq  %r14, %rdi
     leaq  ou_f_save_s(%rip), %rsi
     call  ouro_streq
     testq %rax, %rax
@@ -3289,6 +3689,150 @@ _start:
     call  ouro_streq
     testq %rax, %rax
     jnz   .Lset_serve
+
+    movq  %r14, %rdi
+    leaq  ou_f_serve_only(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_serve_only
+
+    movq  %r14, %rdi
+    leaq  ou_f_transformer(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_transformer
+
+    movq  %r14, %rdi
+    leaq  ou_f_transformer_threads(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_transformer_threads
+
+    movq  %r14, %rdi
+    leaq  ou_f_transformer_live(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_transformer_live
+
+    movq  %r14, %rdi
+    leaq  ou_f_transformer_live_state(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_transformer_live_state
+
+    movq  %r14, %rdi
+    leaq  ou_f_text_train(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_text_train
+
+    movq  %r14, %rdi
+    leaq  ou_f_text_eval(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_text_eval
+
+    movq  %r14, %rdi
+    leaq  ou_f_train_core(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_train_core
+
+    movq  %r14, %rdi
+    leaq  ou_f_text_softmax(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_text_softmax
+
+    movq  %r14, %rdi
+    leaq  ou_f_reply_eval(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_reply_eval
+
+    movq  %r14, %rdi
+    leaq  ou_f_reply_gain(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_reply_gain
+
+    movq  %r14, %rdi
+    leaq  ou_f_reply_search(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_reply_search
+
+    movq  %r14, %rdi
+    leaq  ou_f_reply_arch_search(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_reply_arch_search
+
+    movq  %r14, %rdi
+    leaq  ou_f_reply_select(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_reply_select
+
+    movq  %r14, %rdi
+    leaq  ou_f_dialogue_tsv(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_dialogue_tsv
+
+    movq  %r14, %rdi
+    leaq  ou_f_evidence_tsv(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_evidence_tsv
+
+    movq  %r14, %rdi
+    leaq  ou_f_code_text(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_code_text
+
+    movq  %r14, %rdi
+    leaq  ou_f_infill_tsv(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_infill_tsv
+
+    movq  %r14, %rdi
+    leaq  ou_f_infill(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_infill
+
+    movq  %r14, %rdi
+    leaq  ou_f_infill_candidates(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_infill_candidates
+
+    movq  %r14, %rdi
+    leaq  ou_f_infill_guard(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_infill_guard
+
+    movq  %r14, %rdi
+    leaq  ou_f_keep_prompt(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_keep_prompt
+
+    movq  %r14, %rdi
+    leaq  ou_f_pool_prompt(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_pool_prompt
+
+    movq  %r14, %rdi
+    leaq  ou_f_dialogue_head(%rip), %rsi
+    call  ouro_streq
+    testq %rax, %rax
+    jnz   .Lset_dialogue_head
 
     incq  %rbx
     jmp   .Larg_l
@@ -3321,6 +3865,14 @@ _start:
     movq  %rax, ou_state_path(%rip)
     jmp   .Larg_next
 
+.Lset_mind_weights:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Lmind_weights_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ou_mind_weights_path(%rip)
+    jmp   .Larg_next
+
 .Lset_save_s:
     incq  %rbx
     cmpq  %r12, %rbx
@@ -3338,6 +3890,181 @@ _start:
     movq  (%r13,%rbx,8), %rdi
     call  ouro_parse_u64
     movq  %rax, ou_serve_port(%rip)
+    jmp   .Larg_next
+
+.Lset_serve_only:
+    movq  $1, ou_serve_only(%rip)
+    jmp   .Larg_next
+
+.Lset_transformer:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Ltransformer_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ouro_transformer_weights(%rip)
+    jmp   .Larg_next
+
+.Lset_transformer_live:
+    movq  $1, ouro_transformer_live(%rip)
+    jmp   .Larg_next
+
+.Lset_transformer_threads:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Ltransformer_threads_error
+    movq  (%r13,%rbx,8), %rdi
+    movq  %rdi, %r14
+    call  ouro_parse_u64
+    cmpb  $0, (%rdi)
+    jne   .Ltransformer_threads_error
+    subq  %r14, %rdi
+    cmpq  $2, %rdi
+    ja    .Ltransformer_threads_error
+    testq %rax, %rax
+    jz    .Ltransformer_threads_error
+    cmpq  $64, %rax
+    ja    .Ltransformer_threads_error
+    movq  %rax, ouro_transformer_threads(%rip)
+    jmp   .Larg_next
+
+.Lset_transformer_live_state:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Ltransformer_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ouro_transformer_live_state(%rip)
+    jmp   .Larg_next
+
+.Lset_text_train:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Ltext_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ou_text_train_path(%rip)
+    jmp   .Larg_next
+
+.Lset_text_eval:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Ltext_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ou_text_eval_path(%rip)
+    jmp   .Larg_next
+
+.Lset_train_core:
+    movq  $1, ou_train_core(%rip)
+    jmp   .Larg_next
+
+.Lset_text_softmax:
+    movq  $1, ouro_text_softmax(%rip)
+    jmp   .Larg_next
+
+.Lset_reply_search:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Lreply_search_error
+    movq  (%r13,%rbx,8), %rdi
+    call  ouro_strlen
+    cmpq  $18, %rax              # Bound the input before parsing as an integer.
+    ja    .Lreply_search_error
+    movq  (%r13,%rbx,8), %rdi
+    call  ouro_parse_u64
+    cmpb  $0, (%rdi)
+    jne   .Lreply_search_error
+    testq %rax, %rax
+    jz    .Lreply_search_error
+    movq  %rax, ou_reply_trials(%rip)
+    jmp   .Lset_reply_gain
+.Lset_reply_arch_search:
+    movq  $1, ou_reply_arch_search(%rip)
+    jmp   .Lset_reply_gain
+.Lset_reply_select:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Lreply_arch_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ou_reply_select_path(%rip)
+    jmp   .Larg_next
+.Lset_reply_gain:
+    movq  $1, ou_reply_gain(%rip)
+.Lset_reply_eval:
+    movq  $1, ou_reply_eval(%rip)
+    jmp   .Larg_next
+
+.Lset_evidence_tsv:
+    movq  $1, ouro_text_evidence_records(%rip)
+.Lset_dialogue_tsv:
+    movq  $1, ou_dialogue_tsv(%rip)
+    jmp   .Larg_next
+
+.Lset_code_text:
+    movq  $1, ouro_text_code_records(%rip)
+    jmp   .Larg_next
+
+.Lset_infill_tsv:
+.if OURO_MIND_CODE
+    movq  $1, ouro_text_infill_records(%rip)
+    jmp   .Lset_dialogue_tsv
+.else
+    jmp   .Linfill_error
+.endif
+
+.Lset_infill_guard:
+.if OURO_MIND_CODE
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Linfill_guard_error
+    movq  (%r13,%rbx,8), %rax
+    movq  %rax, ou_infill_guard_path(%rip)
+    jmp   .Larg_next
+.else
+    jmp   .Linfill_guard_error
+.endif
+
+.Lset_infill:
+.if OURO_MIND_CODE
+    leaq  2(%rbx), %rax
+    cmpq  %r12, %rax
+    jae   .Linfill_error
+    movq  8(%r13,%rbx,8), %rax
+    movq  %rax, ou_infill_prefix(%rip)
+    movq  16(%r13,%rbx,8), %rax
+    movq  %rax, ou_infill_suffix(%rip)
+    addq  $2, %rbx
+    jmp   .Larg_next
+.else
+    jmp   .Linfill_error
+.endif
+
+.Lset_infill_candidates:
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jae   .Linfill_candidate_error
+    movq  (%r13,%rbx,8), %rdi
+    call  ouro_strlen
+    cmpq  $2, %rax
+    ja    .Linfill_candidate_error
+    movq  (%r13,%rbx,8), %rdi
+    call  ouro_parse_u64
+    cmpb  $0, (%rdi)
+    jne   .Linfill_candidate_error
+    testq %rax, %rax
+    jz    .Linfill_candidate_error
+    cmpq  $MIND_INFILL_CANDIDATES, %rax
+    ja    .Linfill_candidate_error
+    movq  %rax, ou_infill_limit(%rip)
+    jmp   .Larg_next
+
+.Lset_keep_prompt:
+    movb  $MIND_PROMPT_FINAL, ou_prompt_mode(%rip)
+    jmp   .Larg_next
+
+.Lset_pool_prompt:
+    movb  $MIND_PROMPT_MEAN, ou_prompt_mode(%rip)
+    jmp   .Larg_next
+
+.Lset_dialogue_head:
+    movq  $1, ou_dialogue_head(%rip)
 
 .Larg_next:
     incq  %rbx
@@ -3357,35 +4084,248 @@ _start:
     call  ouro_write
     jmp   .Lexit_ok
 
+.Llanguage:
+    cmpq  $1, %rbx
+    jne   .Llanguage_error
+    cmpq  $4, %r12
+    jb    .Llanguage_error
+    call  ouro_mind_init
+    movq  16(%r13), %rdi
+    call  ouro_mind_load_language
+    testq %rax, %rax
+    jnz   .Llanguage_error
+    movq  $3, %rbx
+.Llanguage_prefix:
+    movq  (%r13,%rbx,8), %rdi
+    call  ouro_mind_complete_language
+    movq  %rax, %rdi
+    call  ouro_print
+    leaq  ou_language_eol(%rip), %rdi
+    call  ouro_print
+    incq  %rbx
+    cmpq  %r12, %rbx
+    jb    .Llanguage_prefix
+    jmp   .Lexit_ok
+.Llanguage_error:
+    movq  $2, %rdi
+    leaq  ou_language_error(%rip), %rsi
+    movq  $ou_language_error_len, %rdx
+    call  ouro_write
+    movq  $SYS_EXIT, %rax
+    movq  $2, %rdi
+    syscall
+
 .Lrun_engine:
     # Install graceful signal handlers (SIGINT / SIGTERM / SIGHUP)
     call  ouro_install_signals
 
+    cmpq  $0, ouro_transformer_weights(%rip)
+    jne   .Lrun_transformer
+    cmpq  $0, ouro_transformer_live(%rip)
+    jne   .Ltransformer_error
+    cmpq  $0, ouro_transformer_live_state(%rip)
+    jne   .Ltransformer_error
+
+    cmpq  $0, ou_infill_prefix(%rip)
+    jne   .Lrun_init_model
     movq  $1, %rdi
     leaq  ou_banner(%rip), %rsi
     movq  $ou_banner_len, %rdx
     call  ouro_write
 
-    # Try resuming from --state checkpoint; otherwise fresh init + initial policy graph hotplug
+.Lrun_init_model:
+    # Initialize learnable speech + tool-use Mind from random weights (zero hardcoded rules!)
+    call  ouro_mind_init
+
+    # Restore model state before exposing inference and reject damaged snapshots.
     call  ouro_state_load
+    cmpq  $0, ou_infill_prefix(%rip)
+    je    .Lrun_check_state
+    cmpq  $1, %rax
+    jne   .Linfill_error
+    jmp   .Lrun_demo
+.Lrun_check_state:
     testq %rax, %rax
-    jnz   .Lrun_timer
+    js    .Lstate_error
+    jnz   .Lrun_demo
+    cmpq  $0, ou_reply_arch_search(%rip)
+    jne   .Lreply_arch_error
+    movq  ou_mind_weights_path(%rip), %rdi
+    testq %rdi, %rdi
+    jz    .Lrun_fresh
+    call  ouro_mind_load_language
+    testq %rax, %rax
+    jnz   .Lmind_weights_error
+.Lrun_fresh:
     call  ouro_nn_init
     call  ouro_graph_init
     leaq  ou_graph_genome(%rip), %rdi
     call  ouro_install_policy_graph
 
+.Lrun_demo:
+    movzbl ou_prompt_mode(%rip), %eax
+    testl %eax, %eax
+    je    .Lrun_mode
+    movb  %al, ouro_mind_arch_genome+MIND_PROMPT_MODE_OFFSET(%rip)
+.Lrun_mode:
+    cmpq  $0, ou_dialogue_head(%rip)
+    je    .Lrun_mode_select
+    call  ouro_mind_enable_dialogue_head
+.Lrun_mode_select:
+    movq  ou_infill_guard_path(%rip), %rdi
+    testq %rdi, %rdi
+    je    .Lrun_select_corpus
+    cmpq  $0, ou_serve_port(%rip)
+    je    .Linfill_guard_error
+    cmpq  $0, ou_serve_only(%rip)
+    je    .Linfill_guard_error
+    movq  ou_infill_prefix(%rip), %rax
+    orq   ou_text_train_path(%rip), %rax
+    orq   ou_text_eval_path(%rip), %rax
+    jne   .Linfill_guard_error
+    call  ouro_infill_load_guard
+    testq %rax, %rax
+    js    .Linfill_guard_error
+.Lrun_select_corpus:
+    cmpq  $0, ou_reply_arch_search(%rip)
+    jne   .Lrun_check_arch
+    cmpq  $0, ou_reply_select_path(%rip)
+    jne   .Lreply_arch_error
+    jmp   .Lrun_select_mode
+.Lrun_check_arch:
+    movq  ou_infill_prefix(%rip), %rax
+    orq   ou_reply_trials(%rip), %rax
+    jne   .Lreply_arch_error
+.Lrun_select_mode:
+    cmpq  $0, ou_infill_prefix(%rip)
+    jne   .Lrun_infill
+    cmpq  $0, ou_infill_limit(%rip)
+    jne   .Linfill_candidate_error
+    cmpq  $0, ou_reply_eval(%rip)
+    je    .Lrun_check_corpus
+    cmpq  $0, ou_dialogue_tsv(%rip)
+    je    .Lreply_error
+    cmpq  $0, ou_text_eval_path(%rip)
+    je    .Lreply_error
+.Lrun_check_corpus:
+    movq  ou_text_train_path(%rip), %rax
+    orq   ou_text_eval_path(%rip), %rax
+    jnz   .Lrun_text
+    movq  ou_train_core(%rip), %rax
+    orq   ou_dialogue_tsv(%rip), %rax
+    orq   ouro_text_softmax(%rip), %rax
+    orq   ouro_text_code_records(%rip), %rax
+    jne   .Ltext_error
+    leaq  ou_mind_lbl_init(%rip), %rdi
+    call  ouro_mind_print_demo
 .Lrun_timer:
-    # Start native pure-ASM non-blocking OpenResponses + Web Observer HTTP server if --serve PORT
+    # Start native pure-ASM non-blocking OpenResponses HTTP server if --serve PORT
     movq  ou_serve_port(%rip), %rdi
     testq %rdi, %rdi
-    jz    .Lrun_timer_go
+    jnz   .Lrun_http
+    cmpq  $0, ou_serve_only(%rip)
+    jne   .Lserve_error
+    jmp   .Lrun_timer_go
+
+.Lrun_infill:
+    movq  ou_text_train_path(%rip), %rax
+    orq   ou_text_eval_path(%rip), %rax
+    orq   ou_serve_port(%rip), %rax
+    orq   ou_serve_only(%rip), %rax
+    jne   .Linfill_error
+    leaq  ou_infill_context(%rip), %rdi
+    movq  ou_infill_prefix(%rip), %rsi
+    movq  ou_infill_suffix(%rip), %rdx
+    call  ouro_infill_prompt
+    testq %rax, %rax
+    js    .Linfill_error
+    leaq  ou_infill_context(%rip), %rdi
+    movq  ou_infill_limit(%rip), %rsi
+    testq %rsi, %rsi
+    jnz   .Lrun_infill_set
+    call  ouro_mind_infer_scored
+    testq %rax, %rax
+    js    .Linfill_generation_error
+    movq  %rax, %rdx
+    movl  $1, %edi
+    leaq  ouro_mind_reply_buf(%rip), %rsi
+    jmp   .Lrun_infill_write
+.Lrun_infill_set:
+    leaq  ou_infill_set(%rip), %rdx
+    call  ouro_infill_candidates
+    testq %rax, %rax
+    js    .Linfill_generation_error
+    movq  %rax, %rdx
+    movl  $1, %edi
+    leaq  ou_infill_set(%rip), %rsi
+.Lrun_infill_write:
+    call  ouro_write
+    jmp   .Lexit_ok
+
+.Lrun_http:
+    cmpq  $65535, %rdi
+    ja    .Lserve_error
     call  ouro_http_init
+    testq %rax, %rax
+    js    .Lserve_error
 .Lrun_timer_go:
     call  ouro_now_ms
     movq  %rax, %r15            # start_ms
     movq  %rax, ou_last_save_ms(%rip)
 
+    cmpq  $0, ou_serve_only(%rip)
+    je    .Lstart_evolution
+.Lserve_loop:
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Lgen_summary
+    call  ouro_http_wait
+    call  ouro_maybe_save
+    jmp   .Lserve_loop
+
+.Lrun_transformer:
+    cmpq  $1, ou_serve_only(%rip)
+    jne   .Ltransformer_error
+    cmpq  $0, ouro_transformer_live_state(%rip)
+    je    .Ltransformer_check_flags
+    cmpq  $1, ouro_transformer_live(%rip)
+    jne   .Ltransformer_error
+.Ltransformer_check_flags:
+    movq  ou_state_path(%rip), %rax
+    orq   ou_mind_weights_path(%rip), %rax
+    orq   ou_text_train_path(%rip), %rax
+    orq   ou_text_eval_path(%rip), %rax
+    orq   ou_infill_prefix(%rip), %rax
+    orq   ou_infill_guard_path(%rip), %rax
+    jne   .Ltransformer_error
+    movq  ou_serve_port(%rip), %rax
+    decq  %rax
+    cmpq  $65534, %rax
+    ja    .Lserve_error
+    leaq  ouro_transformer_init(%rip), %rax
+    testq %rax, %rax
+    jz    .Ltransformer_error
+    movq  ouro_transformer_weights(%rip), %rdi
+    call  *%rax
+    testq %rax, %rax
+    js    .Ltransformer_error
+    movq  ou_serve_port(%rip), %rdi
+    call  ouro_http_init
+    testq %rax, %rax
+    js    .Ltransformer_listener_error
+.Ltransformer_loop:
+    cmpq  $0, ouro_stop_requested(%rip)
+    jne   .Ltransformer_done
+    call  ouro_http_wait
+    jmp   .Ltransformer_loop
+.Ltransformer_done:
+    call  ouro_http_close
+    call  ouro_transformer_close
+    jmp   .Lexit_ok
+.Ltransformer_listener_error:
+    call  ouro_transformer_close
+    jmp   .Lserve_error
+
+.Lstart_evolution:
     # Main Adversarial Co-Evolution & Self-Modification Loop
     movq  $1, %r12              # local gen = 1
 .Lgen_loop:
@@ -3498,6 +4438,10 @@ _start:
     leaq  ou_solv_best(%rip), %rdi
     call  ouro_nn_update
 
+    # Self-Decompiling Quine Fixed-Point Alignment:
+    # Read live hotplugged x86_64 binary -> learnable decompiler predicts ASM -> recompile -> byte-compare == self!
+    call  ouro_quine_align_step
+
     # Compute hierarchical bootstrap depth of winning genome
     leaq  ou_solv_best(%rip), %rdi
     call  ouro_genome_depth
@@ -3583,7 +4527,13 @@ _start:
     call  ouro_print
 
 .Lgen_next:
-    # Meta-Evolution of Neural Computational Graph every 5 gens!
+    # Online learning steps for the learnable speech + tool-use Mind (4 passes/gen, <1ms)!
+    call  ouro_mind_train_epoch
+    call  ouro_mind_train_epoch
+    call  ouro_mind_train_epoch
+    call  ouro_mind_train_epoch
+
+    # Meta-Evolution of Neural Computational Graph AND Mind Architecture every 5 gens!
     movq  %r12, %rax
     xorq  %rdx, %rdx
     movq  $5, %rcx
@@ -3591,44 +4541,240 @@ _start:
     testq %rdx, %rdx
     jnz   .Lgen_poll_http
     call  ouro_evolve_graph
+    call  ouro_evolve_mind_arch
+    testq %rax, %rax
+    jz    .Lgen_poll_http
+    leaq  ou_mind_arch_1(%rip), %rdi
+    call  ouro_print
+    movq  ouro_mind_arch_rewrites(%rip), %rdi
+    call  ouro_print_u64
+    leaq  ou_mind_arch_2(%rip), %rdi
+    call  ouro_print
+    leaq  ouro_mind_arch_genome(%rip), %rax
+    movzbl 0(%rax), %eax
+    shlq  $3, %rax
+    leaq  ouro_mind_act_names(%rip), %rsi
+    addq  %rax, %rsi
+    movq  $1, %rdi
+    movq  $8, %rdx
+    call  ouro_write
+    leaq  ou_mind_arch_3(%rip), %rdi
+    call  ouro_print
+    leaq  ouro_mind_arch_genome(%rip), %rax
+    movzbl 1(%rax), %eax
+    shlq  $3, %rax
+    leaq  ouro_mind_rec_names(%rip), %rsi
+    addq  %rax, %rsi
+    movq  $1, %rdi
+    movq  $8, %rdx
+    call  ouro_write
+    leaq  ou_mind_arch_4(%rip), %rdi
+    call  ouro_print
+    movq  ouro_mind_accuracy(%rip), %rdi
+    call  ouro_print_u64
+    leaq  ou_mind_arch_5(%rip), %rdi
+    call  ouro_print
+    movq  ouro_mind_arch_score(%rip), %rdi
+    call  ouro_print_u64
+    leaq  ou_nl(%rip), %rdi
+    call  ouro_print
 
 .Lgen_poll_http:
-    # Non-blocking poll of native OpenResponses + Web Observer HTTP server
+    # Non-blocking poll of native OpenResponses HTTP server
     cmpq  $0, ou_serve_port(%rip)
     je    .Lgen_chk_save
     call  ouro_http_poll
 
 .Lgen_chk_save:
-    # Optional low-frequency periodic save (only if --save-every-s > 0; 0 = zero disk I/O during run)
-    movq  ou_save_every_ms(%rip), %rax
-    testq %rax, %rax
-    jz    .Lgen_inc
-    call  ouro_now_ms
-    movq  %rax, %rcx
-    subq  ou_last_save_ms(%rip), %rcx
-    cmpq  ou_save_every_ms(%rip), %rcx
-    jb    .Lgen_inc
-    movq  %rax, ou_last_save_ms(%rip)
-    call  ouro_state_save
-
-.Lgen_inc:
+    call  ouro_maybe_save
     incq  %r12
     jmp   .Lgen_loop
+
+.Lrun_text:
+    movq  ou_serve_port(%rip), %rax
+    orq   ou_serve_only(%rip), %rax
+    jnz   .Ltext_error
+    cmpq  $0, ouro_text_evidence_records(%rip)
+    je    .Ltext_check_code
+    movq  ouro_text_infill_records(%rip), %rax
+    orq   ouro_text_code_records(%rip), %rax
+    jne   .Levidence_error
+.Ltext_check_code:
+    cmpq  $0, ouro_text_code_records(%rip)
+    je    .Ltext_check_reward
+    cmpq  $0, ou_dialogue_tsv(%rip)
+    jne   .Ltext_error
+.Ltext_check_reward:
+    cmpq  $0, ou_reply_gain(%rip)
+    je    .Ltext_begin_train
+    cmpq  $0, ou_text_train_path(%rip)
+    je    .Lreply_error
+    cmpq  $0, ou_state_path(%rip)
+    je    .Lreply_error
+    movq  ou_text_eval_path(%rip), %rdi
+    movl  $TEXT_REPLY_EVAL, %esi
+    movl  $1, %edx
+    call  ouro_text_corpus
+    testq %rax, %rax
+    js    .Ltext_error
+    movq  %rax, ou_reply_base_hits(%rip)
+    movq  %rdx, ou_reply_base_total(%rip)
+    leaq  ou_reply_base_report(%rip), %rdi
+    call  ouro_print_text_score
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Lexit_ok
+.Ltext_begin_train:
+    movq  ou_text_train_path(%rip), %rdi
+    testq %rdi, %rdi
+    jz    .Ltext_eval_only
+    cmpq  $0, ou_reply_arch_search(%rip)
+    jne   .Ltext_arch_search
+    cmpq  $0, ou_reply_trials(%rip)
+    jne   .Ltext_search
+    movq  ou_train_core(%rip), %rsi
+    incq  %rsi                  # mode 1 trains readout only, mode 2 trains core too
+    movq  ou_dialogue_tsv(%rip), %rdx
+    call  ouro_text_corpus
+    testq %rax, %rax
+    js    .Ltext_error
+    leaq  ou_text_train_report(%rip), %rdi
+    call  ouro_print_text_score
+    jmp   .Ltext_evaluate
+.Ltext_arch_search:
+    movq  ou_text_eval_path(%rip), %rsi
+    movl  ou_train_core(%rip), %edx
+    incl  %edx
+    movq  ou_reply_select_path(%rip), %rcx
+    call  ouro_reply_arch_search
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Lexit_ok
+    testq %rax, %rax
+    js    .Ltext_error
+    cmpq  ou_reply_base_total(%rip), %rdx
+    jne   .Ltext_error
+    movq  %rax, %r14
+    movq  %rcx, %rax
+    movq  %rcx, ou_reply_weight_hits(%rip)
+    leaq  ou_reply_weight_report(%rip), %rdi
+    call  ouro_print_text_score
+    testq %r14, %r14
+    jne   .Ltext_evaluate
+    leaq  ou_reply_arch_none(%rip), %rdi
+    call  ouro_print
+    jmp   .Lexit_ok
+.Ltext_search:
+    movq  ou_train_core(%rip), %rax
+    orq   ouro_text_softmax(%rip), %rax
+    jne   .Lreply_search_error
+    movq  ou_reply_trials(%rip), %rsi
+    call  ouro_reply_search
+    testq %rax, %rax
+    js    .Ltext_error
+    movq  %rcx, %r14
+    movq  %r8, %r15
+    leaq  ou_reply_train_report(%rip), %rdi
+    call  ouro_print_text_score
+    leaq  ou_reply_train_prefix(%rip), %rdi
+    call  ouro_print
+    movq  %r14, %rdi
+    call  ouro_print_u64
+    leaq  ou_nl(%rip), %rdi
+    call  ouro_print
+    leaq  ou_reply_mutations(%rip), %rdi
+    call  ouro_print
+    movq  %r15, %rdi
+    call  ouro_print_u64
+    leaq  ou_nl(%rip), %rdi
+    call  ouro_print
+    jmp   .Ltext_evaluate
+.Ltext_eval_only:
+    movq  ou_train_core(%rip), %rax
+    orq   ouro_text_softmax(%rip), %rax
+    jne   .Ltext_error
+.Ltext_evaluate:
+    movq  ou_text_eval_path(%rip), %rdi
+    testq %rdi, %rdi
+    jz    .Ltext_save
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Ltext_save
+    xorl  %esi, %esi
+    movq  ou_dialogue_tsv(%rip), %rdx
+    cmpq  $0, ou_reply_eval(%rip)
+    je    .Ltext_run_eval
+    movl  $TEXT_REPLY_EVAL, %esi
+.Ltext_run_eval:
+    call  ouro_text_corpus
+    testq %rax, %rax
+    js    .Ltext_error
+    leaq  ou_text_eval_report(%rip), %rdi
+    cmpq  $0, ou_reply_eval(%rip)
+    je    .Ltext_print_eval
+    leaq  ou_reply_eval_report(%rip), %rdi
+.Ltext_print_eval:
+    movq  %rax, %r12
+    movq  %rdx, %r13
+    call  ouro_print_text_score
+    cmpq  $0, ou_reply_gain(%rip)
+    je    .Ltext_save
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Lexit_ok
+    cmpq  ou_reply_base_total(%rip), %r13
+    jne   .Ltext_error
+    cmpq  $0, ou_reply_arch_search(%rip)
+    jne   .Ltext_arch_validate
+    cmpq  ou_reply_base_hits(%rip), %r12
+    jbe   .Ltext_discard
+    jmp   .Ltext_save
+.Ltext_arch_validate:
+    cmpq  ou_reply_base_hits(%rip), %r12
+    jbe   .Ltext_arch_discard
+    cmpq  ou_reply_weight_hits(%rip), %r12
+    jbe   .Ltext_arch_discard
+.Ltext_save:
+    cmpq  $0, ou_text_train_path(%rip)
+    je    .Lexit_ok
+    cmpq  $0, ou_reply_gain(%rip)
+    je    .Ltext_write
+    cmpq  $0, ou_stop_requested(%rip)
+    jne   .Lexit_ok
+.Ltext_write:
+    call  ouro_state_save
+    testq %rax, %rax
+    jns   .Lexit_ok
+    movq  $1, ou_exit_status(%rip)
+    jmp   .Lexit_ok
+.Ltext_discard:
+    leaq  ou_reply_discard(%rip), %rdi
+    call  ouro_print
+    jmp   .Lexit_ok
+.Ltext_arch_discard:
+    leaq  ou_reply_arch_discard(%rip), %rdi
+    call  ouro_print
+    jmp   .Lexit_ok
 
 .Lgen_sig_stop:
     leaq  ou_sig_msg(%rip), %rdi
     call  ouro_print
 
 .Lgen_summary:
+    # Show learned speech + tool-use emergence after evolution!
+    leaq  ou_mind_lbl_trained(%rip), %rdi
+    call  ouro_mind_print_demo
+
     # Atomic checkpoint save on exit/signal (if --state FILE was set)
     call  ouro_state_save
+    testq %rax, %rax
+    jns   .Lsummary_close_http
+    movq  $1, ou_exit_status(%rip)
 
+.Lsummary_close_http:
     # Close native HTTP server if running
     cmpq  $0, ou_serve_port(%rip)
     je    .Lsum_rest_solver
     call  ouro_http_close
 
 .Lsum_rest_solver:
+    call  ouro_mind_cleanup
     # Restore BOTH .text hotplug slots & cleanly free all JIT buffers (zero leaks!)
     leaq  ou_hook_slot(%rip), %rdi
     call  hotplug_is_active
@@ -3733,5 +4879,60 @@ _start:
 
 .Lexit_ok:
     movq  $SYS_EXIT, %rax
-    xorq  %rdi, %rdi
+    movq  ou_exit_status(%rip), %rdi
+    syscall
+
+.Lstate_error:
+    leaq  ou_state_bad(%rip), %rdi
+    jmp   .Lrun_error
+.Lmind_weights_error:
+    leaq  ou_mind_weights_error(%rip), %rdi
+    jmp   .Lrun_error
+.Lserve_error:
+    leaq  ou_serve_error(%rip), %rdi
+    jmp   .Lrun_error
+.Ltransformer_error:
+    leaq  ou_transformer_error(%rip), %rdi
+    jmp   .Lrun_error
+.Ltransformer_threads_error:
+    leaq  ou_transformer_threads_error(%rip), %rdi
+    jmp   .Lrun_error
+.Lreply_error:
+    leaq  ou_reply_error(%rip), %rdi
+    jmp   .Lrun_error
+.Lreply_search_error:
+    leaq  ou_reply_search_error(%rip), %rdi
+    jmp   .Lrun_error
+.Lreply_arch_error:
+    leaq  ou_reply_arch_error(%rip), %rdi
+    jmp   .Lrun_error
+.Linfill_generation_error:
+    leaq  ou_infill_failed(%rip), %rsi
+    movl  $ou_infill_failed_len, %edx
+    jmp   .Linfill_report
+.Linfill_candidate_error:
+    leaq  ou_infill_candidate_error(%rip), %rsi
+    movl  $ou_infill_candidate_error_len, %edx
+    jmp   .Linfill_report
+.Linfill_error:
+    leaq  ou_infill_error(%rip), %rsi
+    movl  $ou_infill_error_len, %edx
+.Linfill_report:
+    movl  $2, %edi
+    call  ouro_write
+    movl  $SYS_EXIT, %eax
+    movl  $2, %edi
+    syscall
+.Ltext_error:
+    leaq  ou_text_error(%rip), %rdi
+    jmp   .Lrun_error
+.Levidence_error:
+    leaq  ou_evidence_error(%rip), %rdi
+    jmp   .Lrun_error
+.Linfill_guard_error:
+    leaq  ou_infill_guard_error(%rip), %rdi
+.Lrun_error:
+    call  ouro_print
+    movl  $SYS_EXIT, %eax
+    movl  $2, %edi
     syscall

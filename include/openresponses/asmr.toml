@@ -1,0 +1,15 @@
+[package]
+name = "openresponses"
+version = "0.1.0"
+kind = "lib"
+entry = "src/openresponses.s"
+arch = ["x86_64"]
+os = ["linux"]
+abi = "sysv"
+assembler = "gas"
+symbol_prefix = "openresponses_"
+license = "MIT"
+repository = "https://github.com/asmrsh/ouroboros"
+description = "Zero-libc Open Responses JSON codec in x86-64 GNU assembly"
+
+[dependencies]

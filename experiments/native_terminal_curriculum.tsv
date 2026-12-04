@@ -1,0 +1,34 @@
+r	Read `dispatch.txt` using the terminal. Reply with its exact contents.
+r	Use the terminal to read `schedule.txt`. Reply with its exact contents.
+r	Please open `north notes.txt` in the terminal. Reply with its exact contents.
+r	Look up the contents of `catalog.md` using the terminal. Reply with its exact contents.
+n	Use `dispatch.txt` as an example. Do not open it. What is the extension?
+n	Here is `schedule.txt` as an example filename. What is the extension?
+n	Without opening `north notes.txt`, what is the extension?
+n	The example path is `catalog.md`. What is the extension?
+n	My name is `Mira`.
+n	My name is `Sofia-27`.
+n	My name is `Rafael`.
+n	Call me `Irene`.
+n	Remember the label `maple-81`.
+n	Use `Liam` as my nickname.
+c	Count the lines in `stock.txt` using the terminal. Reply with the exact number.
+c	Use the terminal to count the lines in `register.md`. Return only the line count.
+c	How many newline-terminated lines are in `journal.txt`? Use the terminal and return the number.
+c	Get the line count for `guide.txt` in the terminal. Give just the count.
+c	Show how many lines `daily notes.txt` contains. Return only the number.
+c	Check `report.md` and tell me the number of lines.
+l	List the contents of directory `incoming` using the terminal. Reply with the entry names.
+l	Use the terminal to list entries in `notes`. Give only the names.
+l	Which files are under the directory `archive`? List the entries.
+l	Show the filenames in the folder `drafts`. Use the terminal.
+l	Display the entries inside directory `media reports`. Return the names.
+l	Enumerate the files in folder `samples` through the terminal.
+r	read the only file using the terminal. Reply with its exact contents.
+r	open its only file and return the file text.
+r	use the terminal to show the only entry's contents.
+r	print the contents of that file verbatim.
+c	count the lines in the only file. Return only the number.
+c	count its lines using the terminal. Give just the count.
+c	return the number of lines in that file.
+c	get the newline count of the only entry.

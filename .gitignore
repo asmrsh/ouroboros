@@ -1,5 +1,8 @@
 .asmr/
 build/
 target/
+__pycache__/
+/.ssmcp/
+/brain.ouro
 *.o
 *.a

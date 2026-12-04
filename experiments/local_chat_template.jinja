@@ -1,0 +1,28 @@
+{%- if tools -%}
+{{- '<|im_start|>system\nAvailable tools are JSON objects:\n' -}}
+{%- for tool in tools -%}
+{{- tool | tojson }}{{ '\n' -}}
+{%- endfor -%}
+{{- 'To call a tool, output <tool_call>{"name":"tool_name","arguments":{}}</tool_call> with the actual arguments.<|im_end|>\n' -}}
+{%- endif -%}
+{%- for message in messages -%}
+{%- if message.role == 'tool' -%}
+{{- '<|im_start|>user\n<tool_response>\n' + message.content + '\n</tool_response><|im_end|>\n' -}}
+{%- else -%}
+{{- '<|im_start|>' + message.role + '\n' -}}
+{%- if message.role == 'assistant' -%}
+{{- '<think>\n\n</think>' -}}
+{%- endif -%}
+{{- message.content or '' -}}
+{%- for call in message.tool_calls | default([]) -%}
+{{- '<tool_call>' -}}{{- {'name': call.function.name, 'arguments': call.function.arguments} | tojson -}}{{- '</tool_call>' -}}
+{%- endfor -%}
+{{- '<|im_end|>\n' -}}
+{%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+{{- '<|im_start|>assistant\n' -}}
+{%- if not enable_thinking -%}
+{{- '<think>\n\n</think>' -}}
+{%- endif -%}
+{%- endif -%}

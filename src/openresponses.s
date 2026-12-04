@@ -1,29 +1,55 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
-# + Real-Time Web Observer Dashboard (`GET /`, `GET /api/state`, `POST /api/stop`).
-# Zero libc, zero heap allocation, non-blocking accept inside evolution loop!
+# The Open Responses JSON codec is provided by the standalone assembly library.
+
+.include "include/openresponses/include/openresponses/openresponses.inc"
+.include "include/ouroboros/mind-state.inc"
+.weak ouro_transformer_reply, ouro_transformer_can_call, ouro_transformer_tool_args
 
 .equ SYS_READ,       0
-.equ SYS_WRITE,      1
 .equ SYS_CLOSE,      3
+.equ SYS_POLL,       7
 .equ SYS_SOCKET,     41
 .equ SYS_BIND,       49
 .equ SYS_LISTEN,     50
 .equ SYS_SETSOCKOPT, 54
+.equ SYS_SENDTO,     44
 .equ SYS_ACCEPT4,    288
 
 .equ AF_INET,        2
 .equ SOCK_STREAM_NB, 0x801      # SOCK_STREAM(1) | SOCK_NONBLOCK(0x800)
 .equ SOL_SOCKET,     1
 .equ SO_REUSEADDR,   2
+.equ SO_RCVTIMEO,    20
+.equ MSG_NOSIGNAL,   0x4000
+.equ HTTP_HEADER_MAX, 16384
+.equ HTTP_REQUEST_MAX, 262144
+.equ HTTP_TRANSFORMER_OUTPUT_MAX, 16384
+.equ HTTP_TRANSFORMER_REPLY_MAX, 2048
+.equ HTTP_TRANSFORMER_DEFAULT_REPLY, 512
+.equ HTTP_TOOL_ARGS_MAX, 16384
+# JSON string encoding can expand a byte into a six-byte escape.
+.equ HTTP_RESPONSE_MAX, 6 * HTTP_TRANSFORMER_OUTPUT_MAX + 2048
 
 .section .rodata
-or_listen_1: .asciz "[http] Native OpenResponses + Web Observer on http://127.0.0.1:"
-or_listen_2: .asciz " (POST /v1/responses, GET /api/state, GET /)\n"
-
-or_hdr_html:
-    .ascii "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-    .ascii "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-.equ or_hdr_html_len, . - or_hdr_html
+or_listen_1: .asciz "[http] Native OpenResponses on http://127.0.0.1:"
+or_listen_2: .asciz " (POST /v1/responses)\n"
+or_read_timeout: .quad 2, 0
+or_content_length: .asciz "content-length:"
+or_stream_key: .asciz "stream"
+or_limit_key: .asciz "max_output_tokens"
+or_external_name: .ascii "exec_command"
+.equ or_external_name_len, . - or_external_name
+or_patch_name: .ascii "apply_patch"
+.equ or_patch_name_len, . - or_patch_name
+or_failed_retry: .ascii "The same terminal command failed twice. Check the command or try a different approach."
+.equ or_failed_retry_len, . - or_failed_retry
+or_malformed_tool: .ascii "The model generated an invalid terminal tool call. No command was executed for this call."
+.equ or_malformed_tool_len, . - or_malformed_tool
+or_verify_name: .ascii "verify_infill"
+.equ or_verify_name_len, . - or_verify_name
+or_apply_name: .ascii "verify_apply_infill"
+.equ or_apply_name_len, . - or_apply_name
+or_external_teach: .asciz "external "
 
 or_hdr_json:
     .ascii "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -32,10 +58,31 @@ or_hdr_json:
 
 or_hdr_opt:
     .ascii "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\n"
-    .ascii "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+    .ascii "Access-Control-Allow-Methods: POST, OPTIONS\r\n"
     .ascii "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
     .ascii "Connection: close\r\n\r\n"
 .equ or_hdr_opt_len, . - or_hdr_opt
+
+or_hdr_sse:
+    .ascii "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+.equ or_hdr_sse_len, . - or_hdr_sse
+or_sse_item:
+    .ascii "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":0,\"output_index\":0,\"item\":"
+.equ or_sse_item_len, . - or_sse_item
+or_sse_text_item:
+    .ascii "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":3,\"output_index\":0,\"item\":"
+.equ or_sse_text_item_len, . - or_sse_text_item
+or_sse_completed:
+    .ascii "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":"
+.equ or_sse_completed_len, . - or_sse_completed
+or_sse_text_completed:
+    .ascii "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":"
+.equ or_sse_text_completed_len, . - or_sse_text_completed
+or_sse_text_incomplete:
+    .ascii "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"sequence_number\":4,\"response\":"
+.equ or_sse_text_incomplete_len, . - or_sse_text_incomplete
+or_sse_end: .ascii "}\n\n"
+.equ or_sse_end_len, . - or_sse_end
 
 or_resp_404:
     .ascii "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n"
@@ -43,143 +90,64 @@ or_resp_404:
     .ascii "{\"error\":\"not_found\"}\n"
 .equ or_resp_404_len, . - or_resp_404
 
-or_resp_stop:
-    .ascii "{\"status\":\"stopping\",\"action\":\"atomic_checkpoint\"}\n"
-.equ or_resp_stop_len, . - or_resp_stop
+or_resp_bad_request:
+    .ascii "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+    .ascii "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+    .ascii "{\"error\":\"expected text input and a positive integer max_output_tokens when supplied\"}\n"
+.equ or_resp_bad_request_len, . - or_resp_bad_request
+or_resp_context_request:
+    .ascii "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+    .ascii "{\"error\":\"prompt tokens exceed the model context limit\"}\n"
+.equ or_resp_context_request_len, . - or_resp_context_request
+or_resp_message_request:
+    .ascii "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+    .ascii "{\"error\":\"decoded text exceeds the per-message byte limit\"}\n"
+.equ or_resp_message_request_len, . - or_resp_message_request
 
-# JSON fragments for GET /api/state
-or_st_1:  .asciz "{\"engine\":\"ouroboros\",\"version\":\"0.3.0\",\"protocol\":\"openresponses\","
-or_st_2:  .asciz "\"gens\":"
-or_st_3:  .asciz ",\"hotplug_rewrites\":"
-or_st_4:  .asciz ",\"concepts\":"
-or_st_5:  .asciz ",\"basis_cnt\":"
-or_st_6:  .asciz ",\"basis_promotions\":"
-or_st_7:  .asciz ",\"graph_rewrites\":"
-or_st_8:  .asciz ",\"graph_score\":"
-or_st_9:  .asciz ",\"max_depth\":"
-or_st_10: .asciz ",\"nn_updates\":"
-or_st_11: .asciz ",\"nn_w\":"
-or_st_12: .asciz ",\"evals\":"
-or_st_13: .asciz ",\"act\":\""
-or_st_14: .asciz "\",\"skip\":\""
-or_st_15: .asciz "\",\"l1_shift\":"
-or_st_16: .asciz ",\"l2_shift\":"
-or_st_17: .asciz ",\"mem_cap_kb\":300,\"disk_writes_during_run\":0,\"stopping\":"
-or_st_18: .asciz "}\n"
+or_models:
+    .ascii "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+    .ascii "{\"models\":[{\"slug\":\"ouroboros-0.4.0\",\"display_name\":\"Ouroboros\",\"description\":\"Native local model\","
+    .ascii "\"supported_reasoning_levels\":[],\"shell_type\":\"unified_exec\",\"visibility\":\"list\",\"supported_in_api\":true,"
+    .ascii "\"priority\":99,\"base_instructions\":\"Reply briefly.\",\"supports_reasoning_summaries\":false,"
+    .ascii "\"support_verbosity\":false,\"supports_parallel_tool_calls\":false,"
+    .asciz "\"truncation_policy\":{\"mode\":\"tokens\",\"limit\":"
+or_models_context: .asciz "},\"context_window\":"
+or_models_max_context: .asciz ",\"max_context_window\":"
+or_models_patch_type: .asciz ",\"apply_patch_tool_type\":\"freeform\""
+or_models_end: .asciz ",\"experimental_supported_tools\":[],\"input_modalities\":[\"text\"]}]}"
 
-# JSON fragments for OpenResponses POST /v1/responses
-or_or_1:  .asciz "{\"id\":\"resp_ouro_"
-or_or_2:  .asciz "\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"ouroboros-0.3.0\","
-or_or_3:  .asciz "\"output\":[{\"id\":\"msg_ouro_"
-or_or_4:  .asciz "\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\","
-or_or_5:  .asciz "\"content\":[{\"type\":\"output_text\",\"text\":\""
-or_or_6:  .asciz "\"}]}],\"usage\":{\"input_tokens\":"
-or_or_7:  .asciz ",\"output_tokens\":"
-or_or_8:  .asciz ",\"total_tokens\":"
-or_or_9:  .asciz "}}\n"
-
-# Response text fragments
-or_txt_eval1: .asciz "ouro_active_solver("
-or_txt_eval2: .asciz ") = "
-or_txt_eval3: .asciz " | live .text JIT evaluated (gen="
-or_txt_eval4: .asciz ", graph="
-or_txt_eval5: .asciz "/"
-or_txt_eval6: .asciz ", basis="
-or_txt_eval7: .asciz ")"
-
-or_txt_stop:  .asciz "Graceful shutdown scheduled: atomic checkpoint will flush before exit."
-
-or_txt_info1: .asciz "ouroboros v0.3.0 active | gen="
-or_txt_info2: .asciz " hotplug="
-or_txt_info3: .asciz " graph_hotplug="
-or_txt_info4: .asciz " ("
-or_txt_info5: .asciz "+"
-or_txt_info6: .asciz ") basis="
-or_txt_info7: .asciz " depth="
-or_txt_info8: .asciz " nn_w="
-or_txt_info9: .asciz " | live_jit_probe="
-
-# Embedded Modern Dark Web Observer + OpenResponses Playground (served from .rodata, 0 disk I/O!)
-or_html:
-    .ascii "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>"
-    .ascii "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
-    .ascii "<title>Ouroboros v0.3.0 — Live Observer &amp; OpenResponses</title>"
-    .ascii "<style>"
-    .ascii "*{box-sizing:border-box}body{margin:0;background:#0b0f17;color:#e6edf3;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:20px}"
-    .ascii "h1{margin:0 0 6px;font-size:20px;color:#58a6ff}.sub{color:#8b949e;font-size:12px;margin-bottom:16px}"
-    .ascii ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px}"
-    .ascii ".card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:12px}"
-    .ascii ".k{font-size:11px;color:#8b949e;text-transform:uppercase}.v{font-size:22px;font-weight:700;margin-top:4px;color:#7ee787}"
-    .ascii ".v.blue{color:#79c0ff}.v.purp{color:#d2a8ff}.v.warn{color:#ffa657}"
-    .ascii ".row{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}@media(max-width:900px){.row{grid-template-columns:1fr}}"
-    .ascii "canvas{width:100%;height:180px;background:#0d1117;border:1px solid #30363d;border-radius:8px}"
-    .ascii "input,button{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px 10px;font-family:inherit;font-size:13px}"
-    .ascii "button{background:#238636;border-color:#2ea043;cursor:pointer;font-weight:600}button.danger{background:#da3633;border-color:#f85149}"
-    .ascii "pre{background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;font-size:12px;overflow:auto;max-height:220px;white-space:pre-wrap}"
-    .ascii ".bar{display:flex;gap:8px;margin-top:8px}.bar input{flex:1}"
-    .ascii ".pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#1f6feb33;color:#79c0ff;font-size:11px;margin-right:6px}"
-    .ascii "</style></head><body>"
-    .ascii "<h1>OUROBOROS v0.3.0 &mdash; Pure x86_64 Self-Modifying Engine</h1>"
-    .ascii "<div class='sub'><span class='pill'>Native OpenResponses POST /v1/responses</span>"
-    .ascii "<span class='pill'>Zero libc</span><span class='pill'>Hard Mem Cap &le;300 KB</span>"
-    .ascii "<span class='pill'>0 Disk Writes During Run</span></div>"
-    .ascii "<div class='grid'>"
-    .ascii "<div class='card'><div class='k'>Generations</div><div class='v blue' id='g'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Solver .text Hotplug</div><div class='v' id='hp'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Graph .text Hotplug</div><div class='v purp' id='gr'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Math Basis (B0..B3)</div><div class='v warn' id='bs'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Max Depth</div><div class='v' id='md'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Neural |W2|</div><div class='v blue' id='nw'>0</div></div>"
-    .ascii "<div class='card'><div class='k'>Active Graph</div><div class='v purp' style='font-size:15px' id='ag'>ReLU+Serial</div></div>"
-    .ascii "<div class='card'><div class='k'>Total Evals</div><div class='v' id='ev'>0</div></div>"
-    .ascii "</div>"
-    .ascii "<div class='row'>"
-    .ascii "<div class='card'><div class='k'>Live Evolution Trajectory (nn_w &amp; graph_score)</div>"
-    .ascii "<canvas id='cv' width='560' height='180'></canvas>"
-    .ascii "<div class='bar'><button class='danger' onclick='stopEng()'>Graceful Stop &amp; Atomic Save</button>"
-    .ascii "<span id='st' style='font-size:12px;color:#8b949e;align-self:center'>polling /api/state...</span></div></div>"
-    .ascii "<div class='card'><div class='k'>OpenResponses Console (POST /v1/responses)</div>"
-    .ascii "<div class='bar'><input id='inp' value='eval 42' placeholder='eval 42 | status | stop'/>"
-    .ascii "<button onclick='sendOR()'>Send</button></div>"
-    .ascii "<pre id='out'>Try: eval 42  or  status</pre></div></div>"
-    .ascii "<script>"
-    .ascii "const hist=[];"
-    .ascii "async function tick(){try{const r=await fetch('/api/state');const d=await r.json();"
-    .ascii "document.getElementById('g').textContent=d.gens;"
-    .ascii "document.getElementById('hp').textContent=d.hotplug_rewrites;"
-    .ascii "document.getElementById('gr').textContent=d.graph_rewrites;"
-    .ascii "document.getElementById('bs').textContent=d.basis_cnt+' ('+d.basis_promotions+' prom)';"
-    .ascii "document.getElementById('md').textContent=d.max_depth;"
-    .ascii "document.getElementById('nw').textContent=d.nn_w;"
-    .ascii "document.getElementById('ag').textContent=d.act.trim()+' + '+d.skip.trim()+' ('+d.l1_shift+'/'+d.l2_shift+')';"
-    .ascii "document.getElementById('ev').textContent=d.evals.toLocaleString();"
-    .ascii "document.getElementById('st').textContent=d.stopping?'STOPPING (atomic checkpoint)...':'RUNNING | mem<=300KB | disk_io=0';"
-    .ascii "hist.push(d.nn_w);if(hist.length>120)hist.shift();draw();"
-    .ascii "}catch(e){document.getElementById('st').textContent='Engine stopped / disconnected';}}"
-    .ascii "function draw(){const c=document.getElementById('cv'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);"
-    .ascii "if(hist.length<2)return;const mx=Math.max(...hist,1),mn=Math.min(...hist,0),sp=Math.max(mx-mn,1);"
-    .ascii "x.strokeStyle='#58a6ff';x.lineWidth=2;x.beginPath();"
-    .ascii "hist.forEach((v,i)=>{const px=i*(c.width/(hist.length-1)),py=c.height-14-((v-mn)/sp)*(c.height-28);"
-    .ascii "i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();}"
-    .ascii "async function sendOR(){const v=document.getElementById('inp').value;"
-    .ascii "const r=await fetch('/v1/responses',{method:'POST',headers:{'Content-Type':'application/json'},"
-    .ascii "body:JSON.stringify({model:'ouroboros-0.3.0',input:v})});"
-    .ascii "document.getElementById('out').textContent=JSON.stringify(await r.json(),null,2);}"
-    .ascii "async function stopEng(){const r=await fetch('/api/stop',{method:'POST'});"
-    .ascii "document.getElementById('out').textContent=await r.text();}"
-    .ascii "setInterval(tick,400);tick();"
-    .ascii "</script></body></html>\n"
-.equ or_html_len, . - or_html
+or_model:       .ascii "ouroboros-0.4.0"
+.equ or_model_len, . - or_model
+or_txt_taught:  .asciz "Learned online via gradient update."
+or_txt_stop:    .asciz "Graceful shutdown scheduled: atomic checkpoint will flush before exit."
 
 .section .bss
 .align 16
 ou_http_fd:      .skip 8
 ou_http_seq:     .skip 8
-ou_http_req:     .skip 4096
-ou_http_body:    .skip 4096
+ou_http_json:    .skip 8
+ou_http_json_len: .skip 8
+ou_http_stream:  .skip 8
+ou_http_reply_limit: .skip 8
+ou_http_body_len: .skip 8
+ou_http_external_len: .skip 8
+ou_http_verify_tool: .skip 8
+ou_http_transformer_tools: .skip 8
+ou_http_custom_tool: .skip 8
+ou_http_incomplete: .skip 8
+ou_http_req:     .skip HTTP_REQUEST_MAX + 1
+ou_http_body:    .skip HTTP_RESPONSE_MAX
+ou_http_item:    .skip HTTP_RESPONSE_MAX
+ou_http_text_events: .skip HTTP_RESPONSE_MAX
 ou_http_input:   .skip 512
-ou_http_txt:     .skip 512
+ou_http_context: .skip MIND_CONTEXT_BYTES
+ou_http_evidence: .skip 512
+ou_http_txt:     .skip HTTP_TRANSFORMER_OUTPUT_MAX
+ou_http_external_args: .skip HTTP_TOOL_ARGS_MAX
 ou_http_num:     .skip 32
+ou_http_reply:   .skip OPENRESPONSES_RESPONSE_SIZE
+.globl ouro_transformer_context_size
+ouro_transformer_context_size: .skip 8
 
 .section .text
 
@@ -194,20 +162,6 @@ or_app_cstr:
     incq  %rcx
     jmp   .Loac_l
 .Loac_d:
-    leaq  (%rdi,%rcx,1), %rax
-    ret
-
-# or_app_n(rdi=dst, rsi=src, rdx=len) -> rax = dst + len
-or_app_n:
-    xorq  %rcx, %rcx
-.Loan_l:
-    cmpq  %rdx, %rcx
-    jae   .Loan_d
-    movzbl (%rsi,%rcx,1), %eax
-    movb  %al, (%rdi,%rcx,1)
-    incq  %rcx
-    jmp   .Loan_l
-.Loan_d:
     leaq  (%rdi,%rcx,1), %rax
     ret
 
@@ -248,8 +202,8 @@ or_app_u64:
     popq  %rbx
     ret
 
-# or_write_all(rdi=fd, rsi=buf, rdx=len)
-or_write_all:
+# or_send_all(rdi=socket, rsi=buf, rdx=len)
+or_send_all:
     pushq %r12
     pushq %r13
     pushq %r14
@@ -259,11 +213,16 @@ or_write_all:
 .Lowa_l:
     testq %r14, %r14
     jle   .Lowa_d
-    movq  $SYS_WRITE, %rax
+    movl  $SYS_SENDTO, %eax
     movq  %r12, %rdi
     movq  %r13, %rsi
     movq  %r14, %rdx
+    movl  $MSG_NOSIGNAL, %r10d
+    xorl  %r8d, %r8d
+    xorl  %r9d, %r9d
     syscall
+    cmpq  $-4, %rax
+    je    .Lowa_l
     testq %rax, %rax
     jle   .Lowa_d
     addq  %rax, %r13
@@ -364,7 +323,8 @@ ouro_http_init:
     movq  %rax, %rdx
     subq  %rsi, %rdx
     movq  $1, %rdi
-    call  or_write_all
+    call  ouro_write
+    xorl  %eax, %eax
     jmp   .Lohi_done
 
 .Lohi_close:
@@ -373,6 +333,7 @@ ouro_http_init:
     syscall
 .Lohi_fail:
     movq  $-1, ou_http_fd(%rip)
+    movq  $-1, %rax
 .Lohi_done:
     addq  $24, %rsp
     popq  %r12
@@ -390,312 +351,303 @@ ouro_http_close:
 .Lohc_d:
     ret
 
-# Build GET /api/state JSON in ou_http_body -> returns len in rax
-or_build_state_json:
+# or_http_length(rdi = first header byte, rsi = byte after header block)
+# Returns Content-Length, zero for absent, or -1 for malformed/duplicate/oversized.
+or_http_length:
+    movq $-1, %r8
+    leaq or_content_length(%rip), %r9
+.Lohl_line:
+    leaq 15(%rdi), %rax
+    cmpq %rsi, %rax
+    ja .Lohl_done
+    xorl %ecx, %ecx
+.Lohl_name:
+    movzbl (%rdi,%rcx), %eax
+    orb $32, %al
+    cmpb (%r9,%rcx), %al
+    jne .Lohl_next
+    incq %rcx
+    cmpq $15, %rcx
+    jb .Lohl_name
+    testq %r8, %r8
+    jns .Lohl_bad
+    addq $15, %rdi
+.Lohl_space:
+    cmpq %rsi, %rdi
+    jae .Lohl_bad
+    movzbl (%rdi), %eax
+    cmpb $32, %al
+    je .Lohl_space_next
+    cmpb $9, %al
+    jne .Lohl_start
+.Lohl_space_next:
+    incq %rdi
+    jmp .Lohl_space
+.Lohl_start:
+    subl $'0', %eax
+    cmpl $9, %eax
+    ja .Lohl_bad
+    xorl %r8d, %r8d
+.Lohl_digits:
+    imulq $10, %r8, %r8
+    addq %rax, %r8
+    cmpq $HTTP_REQUEST_MAX, %r8
+    ja .Lohl_bad
+    incq %rdi
+    cmpq %rsi, %rdi
+    jae .Lohl_bad
+    movzbl (%rdi), %eax
+    subl $'0', %eax
+    cmpl $9, %eax
+    jbe .Lohl_digits
+.Lohl_trailing:
+    cmpq %rsi, %rdi
+    jae .Lohl_bad
+    cmpb $13, (%rdi)
+    je .Lohl_next
+    cmpb $32, (%rdi)
+    je .Lohl_trailing_byte
+    cmpb $9, (%rdi)
+    jne .Lohl_bad
+.Lohl_trailing_byte:
+    incq %rdi
+    jmp .Lohl_trailing
+.Lohl_next:
+    cmpq %rsi, %rdi
+    jae .Lohl_done
+    incq %rdi
+    cmpb $10, -1(%rdi)
+    jne .Lohl_next
+    jmp .Lohl_line
+.Lohl_done:
+    xorl %eax, %eax
+    testq %r8, %r8
+    cmovnsq %r8, %rax
+    ret
+.Lohl_bad:
+    movq $-1, %rax
+    ret
+
+# Read the entire bounded request, including bodies split across TCP packets.
+or_read_request:
     pushq %r12
-    leaq  ou_http_body(%rip), %rdi
-    leaq  or_st_1(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  or_st_2(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_total_gens(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_3(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_hotplug_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_4(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_archive_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_5(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_basis_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_6(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_basis_promotions(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_7(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_graph_rewrites(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_8(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_graph_best_score(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_9(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_max_depth(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_10(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_nn_updates(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_11(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %r12
-    call  ouro_nn_wnorm
-    movq  %r12, %rdi
-    movq  %rax, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_12(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_total_evals(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_13(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_act_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_st_14(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_skip_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_st_15(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 2(%rax), %esi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_16(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 3(%rax), %esi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_17(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_stop_requested(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_st_18(%rip), %rsi
-    call  or_app_cstr
-    leaq  ou_http_body(%rip), %rsi
-    subq  %rsi, %rax
-    popq  %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    subq $8, %rsp
+    movq %rdi, %r12
+    leaq ou_http_req(%rip), %r13
+    xorl %r14d, %r14d
+    xorl %r15d, %r15d
+    movq $0, ou_http_json(%rip)
+    movl $SYS_SETSOCKOPT, %eax
+    movl $SOL_SOCKET, %esi
+    movl $SO_RCVTIMEO, %edx
+    leaq or_read_timeout(%rip), %r10
+    movl $16, %r8d
+    syscall
+.Lorr_header_read:
+    movl $HTTP_HEADER_MAX, %edx
+    subq %r14, %rdx
+    jz .Lorr_bad
+    call .Lorr_read
+    testq %rax, %rax
+    jle .Lorr_bad
+    addq %rax, %r14
+.Lorr_header_scan:
+    leaq 4(%r15), %rax
+    cmpq %r14, %rax
+    ja .Lorr_header_read
+    cmpl $0x0a0d0a0d, (%r13,%r15)
+    je .Lorr_header_found
+    incq %r15
+    jmp .Lorr_header_scan
+.Lorr_header_found:
+    movq %rax, %r15
+    movq %r13, %rdi
+    leaq (%r13,%r15), %rsi
+    call or_http_length
+    testq %rax, %rax
+    js .Lorr_bad
+    movq %rax, ou_http_json_len(%rip)
+    leaq (%r13,%r15), %rcx
+    movq %rcx, ou_http_json(%rip)
+    addq %rax, %r15
+    cmpq $HTTP_REQUEST_MAX, %r15
+    ja .Lorr_bad
+.Lorr_body_read:
+    movq %r15, %rdx
+    subq %r14, %rdx
+    jbe .Lorr_done
+    call .Lorr_read
+    testq %rax, %rax
+    jle .Lorr_bad
+    addq %rax, %r14
+    jmp .Lorr_body_read
+.Lorr_bad:
+    movq $-1, %rax
+    jmp .Lorr_return
+.Lorr_done:
+    movb $0, (%r13,%r15)
+    xorl %eax, %eax
+.Lorr_return:
+    addq $8, %rsp
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    ret
+.Lorr_read:
+    movl $SYS_READ, %eax
+    movq %r12, %rdi
+    leaq (%r13,%r14), %rsi
+    syscall
+    cmpq $-4, %rax
+    je .Lorr_read
     ret
 
-# Extract `"input"` string from HTTP request body -> ou_http_input (NUL-terminated), returns len in rax
-or_extract_input:
+or_select_stream:
     pushq %r12
-    leaq  ou_http_req(%rip), %rdi
-    leaq  ou_http_input(%rip), %r12
-    movb  $0, (%r12)
-
-    # Find `"input"` substring in request
-    xorq  %rcx, %rcx
-.Loei_find:
-    cmpq  $4080, %rcx
-    jae   .Loei_empty
-    cmpb  $0, (%rdi,%rcx,1)
-    je    .Loei_empty
-    cmpb  $'"', (%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'i', 1(%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'n', 2(%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'p', 3(%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'u', 4(%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'t', 5(%rdi,%rcx,1)
-    jne   .Loei_fn
-    cmpb  $'"', 6(%rdi,%rcx,1)
-    je    .Loei_colon
-.Loei_fn:
-    incq  %rcx
-    jmp   .Loei_find
-
-.Loei_colon:
-    addq  $7, %rcx
-.Loei_q:
-    cmpq  $4090, %rcx
-    jae   .Loei_empty
-    movzbl (%rdi,%rcx,1), %eax
-    testb %al, %al
-    jz    .Loei_empty
-    cmpb  $'"', %al
-    je    .Loei_copy
-    incq  %rcx
-    jmp   .Loei_q
-
-.Loei_copy:
-    incq  %rcx                  # skip opening quote
-    xorq  %rdx, %rdx
-.Loei_cl:
-    cmpq  $500, %rdx
-    jae   .Loei_done
-    movzbl (%rdi,%rcx,1), %eax
-    testb %al, %al
-    jz    .Loei_done
-    cmpb  $'"', %al
-    je    .Loei_done
-    movb  %al, (%r12,%rdx,1)
-    incq  %rcx
-    incq  %rdx
-    jmp   .Loei_cl
-
-.Loei_done:
-    movb  $0, (%r12,%rdx,1)
-    movq  %rdx, %rax
-    popq  %r12
-    ret
-.Loei_empty:
-    xorq  %rax, %rax
-    popq  %r12
+    movq $0, ou_http_stream(%rip)
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    addq %rdi, %rsi
+    movq %rsi, %r12
+    leaq or_stream_key(%rip), %rdx
+    call openresponses_find_field
+    testq %rax, %rax
+    jz .Lossel_done
+    leaq 4(%rax), %rcx
+    cmpq %r12, %rcx
+    jae .Lossel_done
+    cmpl $0x65757274, (%rax)    # true
+    jne .Lossel_done
+    movzbl (%rcx), %edx
+    cmpb $',', %dl
+    je .Lossel_on
+    cmpb $'}', %dl
+    je .Lossel_on
+    cmpb $32, %dl
+    ja .Lossel_done
+.Lossel_on:
+    movq $1, ou_http_stream(%rip)
+.Lossel_done:
+    popq %r12
     ret
 
-# Build OpenResponses POST /v1/responses JSON in ou_http_body -> returns len in rax
+# Return zero for the default, a bounded positive step limit, or -1.
+or_reply_limit:
+    pushq %r12
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    addq %rdi, %rsi
+    movq %rsi, %r12
+    leaq or_limit_key(%rip), %rdx
+    call openresponses_find_field
+    testq %rax, %rax
+    jz .Lorl_done
+    movq %rax, %rdi
+    xorl %eax, %eax
+    movl $MIND_REPLY_MAX, %r8d
+    cmpq $0, ouro_transformer_weights(%rip)
+    je .Lorl_digit
+    movl $HTTP_TRANSFORMER_REPLY_MAX, %r8d
+.Lorl_digit:
+    cmpq %r12, %rdi
+    jae .Lorl_invalid
+    movzbl (%rdi), %ecx
+    leal -48(%rcx), %edx
+    cmpl $9, %edx
+    ja .Lorl_end
+    imull $10, %eax, %eax
+    addl %edx, %eax
+    cmpl %r8d, %eax
+    cmova %r8d, %eax
+    incq %rdi
+    jmp .Lorl_digit
+.Lorl_end:
+    testl %eax, %eax
+    jz .Lorl_invalid
+    cmpb $',', %cl
+    je .Lorl_done
+    cmpb $'}', %cl
+    je .Lorl_done
+    cmpb $32, %cl
+    jbe .Lorl_done
+.Lorl_invalid:
+    movq $-1, %rax
+.Lorl_done:
+    popq %r12
+    ret
+
+# Map Ouroboros commands and model output to a generic response descriptor.
 or_build_openresponses_json:
     pushq %rbx
     pushq %r12
     pushq %r13
     pushq %r14
+    subq $24, %rsp
+    movq $0, ou_http_external_len(%rip)
+    movq $0, ou_http_verify_tool(%rip)
+    movq $0, ou_http_custom_tool(%rip)
+    movq $0, ou_http_incomplete(%rip)
+    cmpq $0, ouro_transformer_weights(%rip)
+    jne .Lobor_check_limit
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_input(%rip), %rdx
+    movl $512, %ecx
+    call openresponses_input
+    testq %rax, %rax
+    js .Lobor_return
+    movq %rax, %r12
+.Lobor_check_limit:
+    call or_reply_limit
+    testq %rax, %rax
+    js .Lobor_return
+    movq %rax, ou_http_reply_limit(%rip)
+    incq ou_http_seq(%rip)
 
-    incq  ou_http_seq(%rip)
-    call  or_extract_input
-    movq  %rax, %r12            # input_len
-
-    # Dispatch on input command: "eval <N>" | "stop" | general status + live JIT probe
-    leaq  ou_http_input(%rip), %rdi
     leaq  ou_http_txt(%rip), %r13
+    movq  $-1, ouro_mind_last_tool_id(%rip)
+    cmpq  $0, ouro_transformer_weights(%rip)
+    jne   .Lobor_transformer
+.if OURO_MIND_CODE
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_input(%rip), %rdx
+    leaq ou_http_external_args(%rip), %rcx
+    movq %r13, %r8
+    movq ou_http_stream(%rip), %r9
+    call ouro_infill_request
+    cmpq $-2, %rax
+    je .Lobor_ordinary
+    testq %rax, %rax
+    js .Lobor_return
+    movq %rax, %r14
+    testq %rdx, %rdx
+    jz .Lobor_wrap
+    movq %rax, ou_http_external_len(%rip)
+    movq %rdx, ou_http_verify_tool(%rip)
+    xorl %r14d, %r14d
+    jmp .Lobor_wrap
+.Lobor_ordinary:
+.endif
+    leaq  ou_http_input(%rip), %rdi
+    cmpq  $0, ou_http_stream(%rip)
+    jne   .Lobor_external
 
-    # Check "eval "
-    cmpb  $'e', 0(%rdi)
-    jne   .Lobor_chk_stop
-    cmpb  $'v', 1(%rdi)
-    jne   .Lobor_chk_stop
-    cmpb  $'a', 2(%rdi)
-    jne   .Lobor_chk_stop
-    cmpb  $'l', 3(%rdi)
-    jne   .Lobor_chk_stop
-    cmpb  $' ', 4(%rdi)
-    jne   .Lobor_chk_stop
-
-    # Parse decimal u64 after "eval "
-    leaq  5(%rdi), %rsi
-    xorq  %rbx, %rbx
-.Lobor_pnum:
-    movzbl (%rsi), %eax
-    cmpb  $'0', %al
-    jb    .Lobor_run_eval
-    cmpb  $'9', %al
-    ja    .Lobor_run_eval
-    imulq $10, %rbx, %rbx
-    subq  $'0', %rax
-    addq  %rax, %rbx
-    incq  %rsi
-    jmp   .Lobor_pnum
-
-.Lobor_run_eval:
-    # Execute LIVE self-modified `.text` `ouro_active_solver(rbx)`!
-    movq  %rbx, %rdi
-    call  ouro_active_solver
-    movq  %rax, %r14            # result
-
-    movq  %r13, %rdi
-    leaq  or_txt_eval1(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_eval2(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %r14, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_eval3(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_total_gens(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_eval4(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_act_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_txt_eval5(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_skip_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_txt_eval6(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_basis_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_eval7(%rip), %rsi
-    call  or_app_cstr
-    movb  $0, (%rax)
-    subq  %r13, %rax
-    movq  %rax, %r14            # output_text_len
-    jmp   .Lobor_wrap
-
-.Lobor_chk_stop:
+    # 1. Operational safety command: "stop"
     cmpb  $'s', 0(%rdi)
-    jne   .Lobor_info
+    jne   .Lobor_chk_teach
     cmpb  $'t', 1(%rdi)
-    jne   .Lobor_info
+    jne   .Lobor_chk_teach
     cmpb  $'o', 2(%rdi)
-    jne   .Lobor_info
+    jne   .Lobor_chk_teach
     cmpb  $'p', 3(%rdi)
-    jne   .Lobor_info
+    jne   .Lobor_chk_teach
+    cmpb  $0, 4(%rdi)
+    jne   .Lobor_chk_teach
     movq  $1, ouro_stop_requested(%rip)
     movq  %r13, %rdi
     leaq  or_txt_stop(%rip), %rsi
@@ -705,153 +657,471 @@ or_build_openresponses_json:
     movq  %rax, %r14
     jmp   .Lobor_wrap
 
-.Lobor_info:
-    # Hash input bytes -> probe live `ouro_active_solver`
-    xorq  %rbx, %rbx
-    xorq  %rcx, %rcx
-.Lobor_h:
-    cmpq  %r12, %rcx
-    jae   .Lobor_h_go
-    movzbl (%rdi,%rcx,1), %eax
-    imulq $31, %rbx, %rbx
-    addq  %rax, %rbx
-    incq  %rcx
-    jmp   .Lobor_h
-.Lobor_h_go:
-    movq  %rbx, %rdi
-    call  ouro_active_solver
-    movq  %rax, %rbx            # live JIT probe output
-
-    movq  %r13, %rdi
-    leaq  or_txt_info1(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_total_gens(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info2(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_hotplug_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info3(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_graph_rewrites(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info4(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_act_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_txt_info5(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  ouro_graph_genome(%rip), %rax
-    movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_skip_names(%rip), %rsi
-    addq  %rax, %rsi
-    movq  $8, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_txt_info6(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_basis_cnt(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info7(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ouro_max_depth(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info8(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %r14
-    call  ouro_nn_wnorm
-    movq  %r14, %rdi
-    movq  %rax, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_txt_info9(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
+.Lobor_chk_teach:
+    # 2. Interactive online teaching: "teach:<prompt>=><reply>"
+    cmpb  $'t', 0(%rdi)
+    jne   .Lobor_dialogue
+    cmpb  $'e', 1(%rdi)
+    jne   .Lobor_dialogue
+    cmpb  $'a', 2(%rdi)
+    jne   .Lobor_dialogue
+    cmpb  $'c', 3(%rdi)
+    jne   .Lobor_dialogue
+    cmpb  $'h', 4(%rdi)
+    jne   .Lobor_dialogue
+    cmpb  $':', 5(%rdi)
+    jne   .Lobor_dialogue
+    # Split at "=>"
+    leaq  6(%rdi), %rbx         # prompt start
     movq  %rbx, %rsi
-    call  or_app_u64
+.Lobor_tfind:
+    cmpb  $0, (%rsi)
+    je    .Lobor_dialogue
+    cmpb  $'=', 0(%rsi)
+    jne   .Lobor_tnx
+    cmpb  $'>', 1(%rsi)
+    je    .Lobor_tsplit
+.Lobor_tnx:
+    incq  %rsi
+    jmp   .Lobor_tfind
+.Lobor_tsplit:
+    movb  $0, (%rsi)
+    leaq  2(%rsi), %r14         # reply start
+    movq  %rbx, %rdi
+    leaq  or_external_teach(%rip), %rsi
+    call  or_startswith
+    testq %rax, %rax
+    jz    .Lobor_teach_text
+    cmpb  $0, 1(%r14)
+    jne   .Lobor_teach_text
+    xorl  %esi, %esi
+    cmpb  $'n', (%r14)
+    je    .Lobor_teach_read
+    movl  $1, %esi
+    cmpb  $'r', (%r14)
+    je    .Lobor_teach_read
+    movl  $2, %esi
+    cmpb  $'c', (%r14)
+    je    .Lobor_teach_read
+    movl  $3, %esi
+    cmpb  $'l', (%r14)
+    jne   .Lobor_teach_text
+.Lobor_teach_read:
+    movq  %rbx, %rdi
+    call  ouro_mind_teach_read
+    jmp   .Lobor_taught
+.Lobor_teach_text:
+    movq  %rbx, %rdi
+    movq  %r14, %rsi
+    call  ouro_mind_teach_str
+.Lobor_taught:
+    movq  %r13, %rdi
+    leaq  or_txt_taught(%rip), %rsi
+    call  or_app_cstr
     movb  $0, (%rax)
     subq  %r13, %rax
     movq  %rax, %r14
+    jmp   .Lobor_wrap
+
+.Lobor_external:
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_input(%rip), %rdx
+    movq %r13, %rcx
+    leaq ou_http_external_args(%rip), %r8
+    call ouro_external_plan_exchange
+    cmpq $-1, %rax
+    je .Lobor_external_single
+    testq %rax, %rax
+    js .Lobor_return
+    movq %rax, %r14
+    testq %rdx, %rdx
+    jz .Lobor_wrap
+    movq %rax, ou_http_external_len(%rip)
+    xorl %r14d, %r14d
+    jmp .Lobor_wrap
+.Lobor_external_single:
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    movq %r13, %rdx
+    movl $512, %ecx
+    call ouro_external_result
+    testq %rax, %rax
+    jns .Lobor_external_result
+    cmpq $-1, %rax
+    jne .Lobor_return
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_input(%rip), %rdx
+    leaq ou_http_external_args(%rip), %rcx
+    call ouro_external_read_args
+    testq %rax, %rax
+    jz .Lobor_dialogue
+    movq %rax, ou_http_external_len(%rip)
+    xorl %r14d, %r14d
+    jmp .Lobor_wrap
+.Lobor_dialogue:
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_input(%rip), %rdx
+    leaq ou_http_context(%rip), %rcx
+    call ouro_dialogue_prompt
+    leaq ou_http_input(%rip), %rdi
+    testq %rax, %rax
+    jz .Lobor_mind
+    movq %rax, %r12
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    leaq ou_http_evidence(%rip), %rdx
+    movl $512, %ecx
+    call ouro_external_prior_result
+    cmpq $-1, %rax
+    je .Lobor_quoted_source
+    testq %rax, %rax
+    jle .Lobor_no_evidence
+    cmpq $MIND_EVIDENCE_MAX, %rax
+    ja .Lobor_no_evidence
+    movq %rax, %rcx
+    leaq ou_http_evidence(%rip), %rdx
+    jmp .Lobor_infer_context
+.Lobor_quoted_source:
+    leaq ou_http_context(%rip), %rdi
+    call ouro_dialogue_span
+    movq %rdx, %rcx
+    movq %rax, %rdx
+    jmp .Lobor_infer_context
+.Lobor_no_evidence:
+    xorl %ecx, %ecx
+    xorl %edx, %edx
+.Lobor_infer_context:
+    leaq ou_http_input(%rip), %rsi
+    leaq ou_http_context(%rip), %rdi
+    movq ou_http_reply_limit(%rip), %r8
+    call ouro_mind_infer_context
+    jmp .Lobor_model_result
+.Lobor_external_result:
+    movq %rax, %r14
+    testq %r8, %r8
+    jz .Lobor_wrap
+    movq %rdx, (%rsp)
+    movq %rcx, 8(%rsp)
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    call ouro_external_exec_available
+    testq %rax, %rax
+    jz .Lobor_wrap
+    leaq ou_http_input(%rip), %rdi
+    movq %r13, %rsi
+    movq (%rsp), %rdx
+    movq 8(%rsp), %rcx
+    leaq ou_http_external_args(%rip), %r8
+    call ouro_external_followup_args
+    testq %rax, %rax
+    jz .Lobor_wrap
+    movq %rax, ou_http_external_len(%rip)
+    xorl %r14d, %r14d
+    jmp .Lobor_wrap
+
+.Lobor_mind:
+    # 3. Run the LIVE learnable autoregressive speech + tool-use model!
+    movq  %rdi, %rsi
+    xorl  %edx, %edx
+    xorl  %ecx, %ecx
+    movq  ou_http_reply_limit(%rip), %r8
+    call  ouro_mind_infer_context
+.Lobor_model_result:
+    movq  %rax, %r14            # output_text_len
+    leaq  ouro_mind_reply_buf(%rip), %r13
+    jmp .Lobor_wrap
+
+.Lobor_transformer:
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    call ouro_transformer_can_call
+    movq %rax, ou_http_transformer_tools(%rip)
+    movq %rax, %r9
+    movq ou_http_json(%rip), %rdi
+    movq ou_http_json_len(%rip), %rsi
+    movq %r13, %rdx
+    movl $HTTP_TRANSFORMER_OUTPUT_MAX, %ecx
+    movq ou_http_reply_limit(%rip), %r8
+    testq %r8, %r8
+    movl $HTTP_TRANSFORMER_DEFAULT_REPLY, %eax
+    cmovzq %rax, %r8
+    call ouro_transformer_reply
+    testq %rax, %rax
+    js .Lobor_return
+    movq %r8, ou_http_incomplete(%rip)
+    movq %rdx, %r12
+    movq %rcx, (%rsp)
+    movq %r13, %rdi
+    movq %rax, %rsi
+    call ouro_utf8_text_prefix
+    movq %rax, %r14
+    cmpq $0, ou_http_transformer_tools(%rip)
+    je .Lobor_wrap
+    movq %r13, %rdi
+    movq %r14, %rsi
+    leaq ou_http_external_args(%rip), %rdx
+    movl $HTTP_TOOL_ARGS_MAX, %ecx
+    movq ou_http_seq(%rip), %r8
+    movq ou_http_transformer_tools(%rip), %r9
+    call ouro_transformer_tool_args
+    cmpq $-2, %rax
+    je .Lobor_malformed_tool
+    testq %rax, %rax
+    js .Lobor_failed_retry
+    jz .Lobor_wrap
+    cmpq $3, %rdx
+    sete ou_http_custom_tool(%rip)
+    movq $0, ou_http_incomplete(%rip)
+    movq %rax, ou_http_external_len(%rip)
+    xorl %r14d, %r14d
+    jmp .Lobor_wrap
+.Lobor_failed_retry:
+    movq $0, ou_http_incomplete(%rip)
+    leaq or_failed_retry(%rip), %r13
+    movl $or_failed_retry_len, %r14d
+    jmp .Lobor_wrap
+.Lobor_malformed_tool:
+    leaq or_malformed_tool(%rip), %r13
+    movl $or_malformed_tool_len, %r14d
 
 .Lobor_wrap:
-    # Assemble OpenResponses JSON object into ou_http_body
-    leaq  ou_http_body(%rip), %rdi
-    leaq  or_or_1(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ou_http_seq(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_or_2(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  or_or_3(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  ou_http_seq(%rip), %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_or_4(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    leaq  or_or_5(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %r13, %rsi
-    movq  %r14, %rdx
-    call  or_app_n
-    movq  %rax, %rdi
-    leaq  or_or_6(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_or_7(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %r14, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_or_8(%rip), %rsi
-    call  or_app_cstr
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    addq  %r14, %rsi
-    call  or_app_u64
-    movq  %rax, %rdi
-    leaq  or_or_9(%rip), %rsi
-    call  or_app_cstr
-    leaq  ou_http_body(%rip), %rsi
-    subq  %rsi, %rax
+    leaq ou_http_reply(%rip), %rbx
+    movq ou_http_seq(%rip), %rax
+    movq %rax, OPENRESPONSES_SEQ(%rbx)
+    leaq or_model(%rip), %rax
+    movq %rax, OPENRESPONSES_MODEL(%rbx)
+    movq $or_model_len, OPENRESPONSES_MODEL_LEN(%rbx)
+    movq %r13, OPENRESPONSES_TEXT(%rbx)
+    movq %r14, OPENRESPONSES_TEXT_LEN(%rbx)
+    movq %r12, OPENRESPONSES_INPUT_TOKENS(%rbx)
+    movq %r14, OPENRESPONSES_TEXT_TOKENS(%rbx)
+    movq $0, OPENRESPONSES_TOOL(%rbx)
+    cmpq $0, ouro_transformer_weights(%rip)
+    je .Lobor_check_tools
+    movq (%rsp), %rax
+    movq %rax, OPENRESPONSES_TEXT_TOKENS(%rbx)
+.Lobor_check_tools:
+    movq ou_http_external_len(%rip), %rax
+    testq %rax, %rax
+    jnz .Lobor_external_encode
+    # Built-in operations have already run inside the native model. Their
+    # resulting answer is a message in both JSON and streaming responses.
+    leaq ou_http_body(%rip), %rdi
+    movl $HTTP_RESPONSE_MAX, %esi
+    movq %rbx, %rdx
+    cmpq $0, ou_http_incomplete(%rip)
+    jne .Lobor_incomplete
+    call openresponses_encode
+    jmp .Lobor_return
+.Lobor_incomplete:
+    call openresponses_encode_incomplete
+    jmp .Lobor_return
+.Lobor_external_encode:
+    cmpq $0, ou_http_custom_tool(%rip)
+    jne .Lobor_patch_encode
+    leaq or_external_name(%rip), %rcx
+    movl $or_external_name_len, %edx
+    cmpq $0, ou_http_verify_tool(%rip)
+    je .Lobor_encode_external_name
+    leaq or_verify_name(%rip), %rcx
+    movl $or_verify_name_len, %edx
+    cmpq $2, ou_http_verify_tool(%rip)
+    jne .Lobor_encode_external_name
+    leaq or_apply_name(%rip), %rcx
+    movl $or_apply_name_len, %edx
+.Lobor_encode_external_name:
+    movq %rcx, OPENRESPONSES_TOOL(%rbx)
+    movq %rdx, OPENRESPONSES_TOOL_LEN(%rbx)
+    leaq ou_http_external_args(%rip), %rcx
+    movq %rcx, OPENRESPONSES_ARGS(%rbx)
+    movq %rax, OPENRESPONSES_ARGS_LEN(%rbx)
+    leaq ou_http_body(%rip), %rdi
+    movl $HTTP_RESPONSE_MAX, %esi
+    movq %rbx, %rdx
+    call openresponses_encode_tool_response
+    jmp .Lobor_return
+.Lobor_patch_encode:
+    leaq or_patch_name(%rip), %rcx
+    movq %rcx, OPENRESPONSES_TOOL(%rbx)
+    movq $or_patch_name_len, OPENRESPONSES_TOOL_LEN(%rbx)
+    leaq ou_http_external_args(%rip), %rcx
+    movq %rcx, OPENRESPONSES_ARGS(%rbx)
+    movq %rax, OPENRESPONSES_ARGS_LEN(%rbx)
+    leaq ou_http_body(%rip), %rdi
+    movl $HTTP_RESPONSE_MAX, %esi
+    movq %rbx, %rdx
+    call openresponses_encode_custom_tool_response
+.Lobor_return:
+    addq $24, %rsp
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rbx
+    ret
 
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+# Stream the completed message and the final response as bounded SSE frames.
+or_send_sse:
+    pushq %r12
+    pushq %r13
+    subq $8, %rsp
+    movq %rdi, %r12
+    leaq ou_http_item(%rip), %rdi
+    movl $HTTP_RESPONSE_MAX, %esi
+    leaq ou_http_reply(%rip), %rdx
+    xorl %ecx, %ecx
+    cmpq $0, ou_http_external_len(%rip)
+    setne %cl
+    cmpq $0, ou_http_custom_tool(%rip)
+    je .Losse_check_incomplete
+    movl $3, %ecx
+.Losse_check_incomplete:
+    cmpq $0, ou_http_incomplete(%rip)
+    je .Losse_encode_item
+    movl $2, %ecx
+.Losse_encode_item:
+    call openresponses_encode_item
+    testq %rax, %rax
+    js .Losse_done
+    movq %rax, %r13
+    movq $0, (%rsp)
+    cmpq $0, ouro_transformer_weights(%rip)
+    je .Losse_headers
+    cmpq $0, ou_http_external_len(%rip)
+    jne .Losse_headers
+    leaq ou_http_text_events(%rip), %rdi
+    movl $HTTP_RESPONSE_MAX, %esi
+    leaq ou_http_reply(%rip), %rdx
+    call openresponses_encode_text_events
+    testq %rax, %rax
+    js .Losse_done
+    movq %rax, (%rsp)
+.Losse_headers:
+    movq %r12, %rdi
+    leaq or_hdr_sse(%rip), %rsi
+    movl $or_hdr_sse_len, %edx
+    call or_send_all
+    movq (%rsp), %rdx
+    testq %rdx, %rdx
+    jz .Losse_item
+    movq %r12, %rdi
+    leaq ou_http_text_events(%rip), %rsi
+    call or_send_all
+.Losse_item:
+    movq %r12, %rdi
+    leaq or_sse_item(%rip), %rsi
+    movl $or_sse_item_len, %edx
+    cmpq $0, (%rsp)
+    je .Losse_send_item
+    leaq or_sse_text_item(%rip), %rsi
+    movl $or_sse_text_item_len, %edx
+.Losse_send_item:
+    call or_send_all
+    movq %r12, %rdi
+    leaq ou_http_item(%rip), %rsi
+    movq %r13, %rdx
+    call or_send_all
+    movq %r12, %rdi
+    leaq or_sse_end(%rip), %rsi
+    movl $or_sse_end_len, %edx
+    call or_send_all
+    movq %r12, %rdi
+    leaq or_sse_completed(%rip), %rsi
+    movl $or_sse_completed_len, %edx
+    cmpq $0, (%rsp)
+    je .Losse_send_completed
+    leaq or_sse_text_completed(%rip), %rsi
+    movl $or_sse_text_completed_len, %edx
+    cmpq $0, ou_http_incomplete(%rip)
+    je .Losse_send_completed
+    leaq or_sse_text_incomplete(%rip), %rsi
+    movl $or_sse_text_incomplete_len, %edx
+.Losse_send_completed:
+    call or_send_all
+    movq %r12, %rdi
+    leaq ou_http_body(%rip), %rsi
+    movq ou_http_body_len(%rip), %rdx
+    decq %rdx                  # The JSON encoder ends with a newline.
+    call or_send_all
+    movq %r12, %rdi
+    leaq or_sse_end(%rip), %rsi
+    movl $or_sse_end_len, %edx
+    call or_send_all
+.Losse_done:
+    addq $8, %rsp
+    popq %r13
+    popq %r12
+    ret
+
+# Use the live model context when advertising the optional decoder to Codex.
+or_send_models:
+    pushq %r12
+    pushq %r13
+    subq $8, %rsp
+    movq %rdi, %r12
+    movq ouro_transformer_context_size(%rip), %r13
+    testq %r13, %r13
+    movl $512, %eax
+    cmovzq %rax, %r13
+    leaq ou_http_body(%rip), %rdi
+    leaq or_models(%rip), %rsi
+    call or_app_cstr
+    movq %rax, %rdi
+    movq %r13, %rsi
+    call or_app_u64
+    movq %rax, %rdi
+    leaq or_models_context(%rip), %rsi
+    call or_app_cstr
+    movq %rax, %rdi
+    movq %r13, %rsi
+    call or_app_u64
+    movq %rax, %rdi
+    leaq or_models_max_context(%rip), %rsi
+    call or_app_cstr
+    movq %rax, %rdi
+    movq %r13, %rsi
+    call or_app_u64
+    cmpq $0, ouro_transformer_context_size(%rip)
+    je .Lorm_models_end
+    movq %rax, %rdi
+    leaq or_models_patch_type(%rip), %rsi
+    call or_app_cstr
+.Lorm_models_end:
+    movq %rax, %rdi
+    leaq or_models_end(%rip), %rsi
+    call or_app_cstr
+    leaq ou_http_body(%rip), %rsi
+    movq %rax, %rdx
+    subq %rsi, %rdx
+    movq %r12, %rdi
+    call or_send_all
+    addq $8, %rsp
+    popq %r13
+    popq %r12
     ret
 
 # =============================================================================
 # ouro_http_poll() — Non-blocking accept & serve up to 8 pending HTTP requests
+# Wait briefly for traffic in serving mode. The timeout also lets the caller
+# check shutdown and checkpoint timers when there are no clients.
+.globl ouro_http_wait
+ouro_http_wait:
+    subq  $8, %rsp
+    movl  ou_http_fd(%rip), %eax
+    movl  %eax, 0(%rsp)
+    movl  $1, 4(%rsp)          # POLLIN, revents = 0
+    movq  %rsp, %rdi
+    movl  $1, %esi
+    movl  $100, %edx
+    movl  $SYS_POLL, %eax
+    syscall
+    addq  $8, %rsp
+    testq %rax, %rax
+    jg    ouro_http_poll
+    ret
+
 # =============================================================================
 .globl ouro_http_poll
 ouro_http_poll:
@@ -877,113 +1147,99 @@ ouro_http_poll:
     js    .Lohp_done            # EAGAIN -> no pending client
     movq  %rax, %rbx            # client_fd
 
-    # Read HTTP request (up to 4095 bytes)
-    movq  $SYS_READ, %rax
     movq  %rbx, %rdi
-    leaq  ou_http_req(%rip), %rsi
-    movq  $4095, %rdx
-    syscall
+    call  or_read_request
     testq %rax, %rax
-    jle   .Lohp_close
-    leaq  ou_http_req(%rip), %rcx
-    movb  $0, (%rcx,%rax,1)
+    js    .Lohp_close
 
-    # Route: OPTIONS
+    leaq  ou_http_req(%rip), %rdi
+    leaq  or_rt_models(%rip), %rsi
+    call  or_startswith
+    testq %rax, %rax
+    jnz   .Lohp_models
+    leaq  ou_http_req(%rip), %rdi
+    leaq  or_rt_models_query(%rip), %rsi
+    call  or_startswith
+    testq %rax, %rax
+    jnz   .Lohp_models
+
+    # Route: OPTIONS /v1/responses
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_opt(%rip), %rsi
     call  or_startswith
     testq %rax, %rax
     jnz   .Lohp_opt
 
-    # Route: GET /api/state
-    leaq  ou_http_req(%rip), %rdi
-    leaq  or_rt_state(%rip), %rsi
-    call  or_startswith
-    testq %rax, %rax
-    jnz   .Lohp_state
-
-    # Route: POST /v1/responses (Native OpenResponses!)
+    # Route: POST /v1/responses
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_or(%rip), %rsi
     call  or_startswith
     testq %rax, %rax
     jnz   .Lohp_or
 
-    # Route: POST /api/stop
-    leaq  ou_http_req(%rip), %rdi
-    leaq  or_rt_stop(%rip), %rsi
-    call  or_startswith
-    testq %rax, %rax
-    jnz   .Lohp_stop
-
-    # Route: GET / (Web Observer Dashboard)
-    leaq  ou_http_req(%rip), %rdi
-    leaq  or_rt_root(%rip), %rsi
-    call  or_startswith
-    testq %rax, %rax
-    jnz   .Lohp_root
-
     # 404
     movq  %rbx, %rdi
     leaq  or_resp_404(%rip), %rsi
     movq  $or_resp_404_len, %rdx
-    call  or_write_all
+    call  or_send_all
+    jmp   .Lohp_close
+
+.Lohp_models:
+    movq  %rbx, %rdi
+    call  or_send_models
     jmp   .Lohp_close
 
 .Lohp_opt:
     movq  %rbx, %rdi
     leaq  or_hdr_opt(%rip), %rsi
     movq  $or_hdr_opt_len, %rdx
-    call  or_write_all
-    jmp   .Lohp_close
-
-.Lohp_root:
-    movq  %rbx, %rdi
-    leaq  or_hdr_html(%rip), %rsi
-    movq  $or_hdr_html_len, %rdx
-    call  or_write_all
-    movq  %rbx, %rdi
-    leaq  or_html(%rip), %rsi
-    movq  $or_html_len, %rdx
-    call  or_write_all
-    jmp   .Lohp_close
-
-.Lohp_state:
-    call  or_build_state_json
-    pushq %rax
-    movq  %rbx, %rdi
-    leaq  or_hdr_json(%rip), %rsi
-    movq  $or_hdr_json_len, %rdx
-    call  or_write_all
-    popq  %rdx
-    movq  %rbx, %rdi
-    leaq  ou_http_body(%rip), %rsi
-    call  or_write_all
+    call  or_send_all
     jmp   .Lohp_close
 
 .Lohp_or:
+    call  or_select_stream
     call  or_build_openresponses_json
-    pushq %rax
+    cmpq  $-7, %rax
+    je    .Lohp_context_request
+    cmpq  $-90, %rax
+    je    .Lohp_message_request
+    testq %rax, %rax
+    js    .Lohp_bad_request
+    movq  %rax, ou_http_body_len(%rip)
+    cmpq  $0, ou_http_stream(%rip)
+    jne   .Lohp_stream
     movq  %rbx, %rdi
     leaq  or_hdr_json(%rip), %rsi
     movq  $or_hdr_json_len, %rdx
-    call  or_write_all
-    popq  %rdx
+    call  or_send_all
+    movq  ou_http_body_len(%rip), %rdx
     movq  %rbx, %rdi
     leaq  ou_http_body(%rip), %rsi
-    call  or_write_all
+    call  or_send_all
     jmp   .Lohp_close
 
-.Lohp_stop:
-    movq  $1, ouro_stop_requested(%rip)
+.Lohp_stream:
     movq  %rbx, %rdi
-    leaq  or_hdr_json(%rip), %rsi
-    movq  $or_hdr_json_len, %rdx
-    call  or_write_all
+    call  or_send_sse
+    jmp   .Lohp_close
+
+.Lohp_bad_request:
     movq  %rbx, %rdi
-    leaq  or_resp_stop(%rip), %rsi
-    movq  $or_resp_stop_len, %rdx
-    call  or_write_all
+    leaq  or_resp_bad_request(%rip), %rsi
+    movq  $or_resp_bad_request_len, %rdx
+    call  or_send_all
+    jmp   .Lohp_close
+.Lohp_context_request:
+    movq  %rbx, %rdi
+    leaq  or_resp_context_request(%rip), %rsi
+    movq  $or_resp_context_request_len, %rdx
+    call  or_send_all
+    jmp   .Lohp_close
+.Lohp_message_request:
+    movq  %rbx, %rdi
+    leaq  or_resp_message_request(%rip), %rsi
+    movq  $or_resp_message_request_len, %rdx
+    call  or_send_all
 
 .Lohp_close:
     movq  $SYS_CLOSE, %rax
@@ -999,8 +1255,7 @@ ouro_http_poll:
     ret
 
 .section .rodata
-or_rt_opt:   .asciz "OPTIONS "
-or_rt_state: .asciz "GET /api/state"
-or_rt_or:    .asciz "POST /v1/responses"
-or_rt_stop:  .asciz "POST /api/stop"
-or_rt_root:  .asciz "GET / "
+or_rt_opt: .asciz "OPTIONS /v1/responses "
+or_rt_or:  .asciz "POST /v1/responses "
+or_rt_models: .asciz "GET /v1/models "
+or_rt_models_query: .asciz "GET /v1/models?"

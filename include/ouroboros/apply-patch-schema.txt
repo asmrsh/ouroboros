@@ -1,0 +1,4 @@
+Use apply_patch to edit files. Call the tool with a single patch string:
+<tool_call>
+{"name":"apply_patch","arguments":{"patch":"*** Begin Patch\n...\n*** End Patch"}}
+</tool_call>
