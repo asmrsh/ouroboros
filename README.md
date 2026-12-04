@@ -27,9 +27,15 @@ The round-trip error is 100 minus the percentage of matching bytes. `ouro_quine_
 Build and run the native agent on x86-64 Linux with [asmr](https://github.com/asmrsh/asmr).
 
 ```sh
+asmr sync
 asmr build
 ./build/ouroboros --gens 80 --seed 42
 ```
+
+`asmr.reuse.lock` pins the JIT and Hotplug functions and the GAS string macro
+used by this build. If updating a checkout with the old full-package archives,
+remove the old generated `.asmr/lib/libhotplug.a` and `.asmr/lib/libjit.a`
+before rebuilding so the linker uses the sparse archive.
 
 To run the agent continuously, start the local server with a checkpoint path.
 

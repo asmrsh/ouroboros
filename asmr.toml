@@ -11,7 +11,3 @@ symbol_prefix = "ouro_"
 license = "MIT"
 repository = "https://github.com/asmrsh/ouroboros"
 description = "Self-modifying pure x86_64 GAS learnable speech+tool agent, computational-graph & math-basis meta-bootstrap engine with Quine self-decompilation alignment and native OpenResponses HTTP"
-
-[dependencies]
-hotplug = "^0.1"
-jit = "^0.1"

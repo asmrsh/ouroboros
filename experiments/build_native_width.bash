@@ -40,6 +40,6 @@ for source in src/*.s; do
   objects+=("$object")
 done
 ld -m elf_x86_64 -static -z noexecstack -o "$work/ouroboros" "${objects[@]}" \
-  --start-group .asmr/lib/libhotplug.a .asmr/lib/libjit.a --end-group
+  .asmr/lib/libasmr-reuse.a
 mv -f -- "$work/ouroboros" "$out/ouroboros"
 printf '%s\n' "$out/ouroboros"

@@ -14,7 +14,7 @@ if ! nasm=$(command -v "${NASM:-nasm}"); then
 fi
 nasm=$(realpath -- "$nasm")
 cd -- "$root"
-if [[ ! -f .asmr/lib/libhotplug.a || ! -f .asmr/lib/libjit.a ]]; then
+if [[ ! -f .asmr/lib/libasmr-reuse.a ]]; then
     asmr sync
 fi
 mkdir -p build "$(dirname -- "$output")"
@@ -50,6 +50,6 @@ for name in transformer_backend transformer_prompt transformer_tools transformer
     objects+=("$object")
 done
 ld -z noexecstack "${wrappers[@]}" -o "$work/ouroboros-transformer" "${objects[@]}" \
-    .asmr/lib/libhotplug.a .asmr/lib/libjit.a
+    .asmr/lib/libasmr-reuse.a
 mv -T -- "$work/ouroboros-transformer" "$output"
 printf '%s\n' "$output"

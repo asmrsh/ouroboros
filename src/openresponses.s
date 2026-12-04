@@ -1,7 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
-.include "gas-macros/text.inc"
+.include "asmr-reuse/gas-macros/gas_ascii_len.inc"
 .include "include/openresponses/include/openresponses/openresponses.inc"
 .include "include/ouroboros/mind-state.inc"
 .weak ouro_transformer_reply, ouro_transformer_can_call, ouro_transformer_tool_args

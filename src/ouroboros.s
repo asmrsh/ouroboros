@@ -1,9 +1,7 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
-.include "gas-macros/text.inc"
-.include "hotplug/hotplug.inc"
-.include "jit/jit.inc"
+.include "asmr-reuse/gas-macros/gas_ascii_len.inc"
 .include "include/ouroboros/mind-state.inc"
 
 .equ SYS_READ,          0
