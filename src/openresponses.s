@@ -215,24 +215,6 @@ or_send_all:
     popq  %r12
     ret
 
-# or_startswith(rdi=str, rsi=prefix) -> rax=1/0
-or_startswith:
-    xorq  %rcx, %rcx
-.Losw_l:
-    movzbl (%rsi,%rcx,1), %edx
-    testb %dl, %dl
-    jz    .Losw_y
-    cmpb  (%rdi,%rcx,1), %dl
-    jne   .Losw_n
-    incq  %rcx
-    jmp   .Losw_l
-.Losw_y:
-    movq  $1, %rax
-    ret
-.Losw_n:
-    xorq  %rax, %rax
-    ret
-
 # =============================================================================
 # ouro_http_init(rdi=port) — creates non-blocking TCP listener on 127.0.0.1:port
 # =============================================================================
@@ -670,7 +652,7 @@ or_build_openresponses_json:
     leaq  2(%rsi), %r14         # reply start
     movq  %rbx, %rdi
     leaq  or_external_teach(%rip), %rsi
-    call  or_startswith
+    call  mem_starts_with
     testq %rax, %rax
     jz    .Lobor_teach_text
     cmpb  $0, 1(%r14)
@@ -1135,26 +1117,26 @@ ouro_http_poll:
 
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_models(%rip), %rsi
-    call  or_startswith
+    call  mem_starts_with
     testq %rax, %rax
     jnz   .Lohp_models
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_models_query(%rip), %rsi
-    call  or_startswith
+    call  mem_starts_with
     testq %rax, %rax
     jnz   .Lohp_models
 
     # Route: OPTIONS /v1/responses
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_opt(%rip), %rsi
-    call  or_startswith
+    call  mem_starts_with
     testq %rax, %rax
     jnz   .Lohp_opt
 
     # Route: POST /v1/responses
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_or(%rip), %rsi
-    call  or_startswith
+    call  mem_starts_with
     testq %rax, %rax
     jnz   .Lohp_or
 

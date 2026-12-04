@@ -2761,18 +2761,34 @@ ouro_install_signals:
     call  ouro_install_one_sig
     ret
 
-# ouro_memcpy(rdi=dst, rsi=src, rdx=len)
-ouro_memcpy:
-    xorq  %rcx, %rcx
-.Lomc_l:
-    cmpq  %rdx, %rcx
-    jae   .Lomc_d
-    movzbl (%rsi,%rcx,1), %eax
-    movb  %al, (%rdi,%rcx,1)
-    incq  %rcx
-    jmp   .Lomc_l
-.Lomc_d:
-    ret
+# Fixed checkpoint fields shared by the save and restore paths. %rbx is the
+# checkpoint buffer base. These offsets and sizes are part of the file format.
+.equ .Lcheckpoint_save, 1
+.equ .Lcheckpoint_restore, 0
+.macro checkpoint_field save, symbol, offset, size
+    .if \save
+        leaq  \offset(%rbx), %rdi
+        leaq  \symbol(%rip), %rsi
+    .else
+        leaq  \symbol(%rip), %rdi
+        leaq  \offset(%rbx), %rsi
+    .endif
+    movq  $\size, %rdx
+    call  mem_memcpy
+.endm
+
+.macro checkpoint_fields save
+    checkpoint_field \save, ou_graph_genome, 96, 16
+    checkpoint_field \save, ou_prop_genome, 112, 32
+    checkpoint_field \save, ou_solv_best, 144, 32
+    checkpoint_field \save, ou_basis_gens, 176, 128
+    checkpoint_field \save, ou_basis_depths, 304, 32
+    checkpoint_field \save, ou_nn_w1, 336, 512
+    checkpoint_field \save, ou_nn_w2, 848, 1024
+    checkpoint_field \save, ou_archive_sigs, 1872, 512
+    checkpoint_field \save, ou_archive_gens, 2384, 2048
+    checkpoint_field \save, ou_archive_depths, 4432, 512
+.endm
 
 # ouro_state_save() — Write and sync a same-directory temporary file, then rename.
 ouro_state_save:
@@ -2812,46 +2828,7 @@ ouro_state_save:
     movq  ou_graph_best_score(%rip), %rax
     movq  %rax, 88(%rbx)
 
-    leaq  96(%rbx), %rdi
-    leaq  ou_graph_genome(%rip), %rsi
-    movq  $16, %rdx
-    call  ouro_memcpy
-    leaq  112(%rbx), %rdi
-    leaq  ou_prop_genome(%rip), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  144(%rbx), %rdi
-    leaq  ou_solv_best(%rip), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  176(%rbx), %rdi
-    leaq  ou_basis_gens(%rip), %rsi
-    movq  $128, %rdx
-    call  ouro_memcpy
-    leaq  304(%rbx), %rdi
-    leaq  ou_basis_depths(%rip), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  336(%rbx), %rdi
-    leaq  ou_nn_w1(%rip), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
-    leaq  848(%rbx), %rdi
-    leaq  ou_nn_w2(%rip), %rsi
-    movq  $1024, %rdx
-    call  ouro_memcpy
-    leaq  1872(%rbx), %rdi
-    leaq  ou_archive_sigs(%rip), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
-    leaq  2384(%rbx), %rdi
-    leaq  ou_archive_gens(%rip), %rsi
-    movq  $2048, %rdx
-    call  ouro_memcpy
-    leaq  4432(%rbx), %rdi
-    leaq  ou_archive_depths(%rip), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
+    checkpoint_fields .Lcheckpoint_save
 
     leaq  SNAP_ENGINE_BYTES(%rbx), %rdi
     call  ouro_mind_state_store
@@ -2862,7 +2839,7 @@ ouro_state_save:
     leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
     leaq  ouro_mind_dialogue_weights(%rip), %rsi
     movq  $MIND_HEAD_BYTES, %rdx
-    call  ouro_memcpy
+    call  mem_memcpy
     movq  $SNAP_DIALOGUE_BYTES, %r14
 .Loss_tool_heads:
     cmpl  $2, ouro_mind_read_weights+(MIND_READ_WORDS-1)*4(%rip)
@@ -2871,7 +2848,7 @@ ouro_state_save:
     leaq  (%rbx,%r14), %rdi
     leaq  ouro_mind_tool_heads(%rip), %rsi
     movq  $(MIND_TOOL_EXT_BYTES+MIND_TOOL_UNICODE_BYTES), %rdx
-    call  ouro_memcpy
+    call  mem_memcpy
     addq  $(MIND_TOOL_EXT_BYTES+MIND_TOOL_UNICODE_BYTES), %r14
 
 .Loss_path:
@@ -2884,13 +2861,13 @@ ouro_state_save:
     leaq  ou_tmp_path(%rip), %rdi
     movq  %r12, %rsi
     movq  %r13, %rdx
-    call  ouro_memcpy
+    call  mem_memcpy
     leaq  ou_tmp_path(%rip), %rdi
     addq  %r13, %rdi
     leaq  ou_tmp_sfx(%rip), %rsi
     movq  $5, %rdx
-    call  ouro_memcpy
-    leaq  5(%rdi), %r8
+    call  mem_memcpy
+    leaq  5(%rax), %r8
     movl  $SYS_GETPID, %eax
     syscall
     leaq  ou_hex(%rip), %rsi
@@ -3160,46 +3137,7 @@ ouro_state_load:
     movq  88(%rbx), %rax
     movq  %rax, ou_graph_best_score(%rip)
 
-    leaq  ou_graph_genome(%rip), %rdi
-    leaq  96(%rbx), %rsi
-    movq  $16, %rdx
-    call  ouro_memcpy
-    leaq  ou_prop_genome(%rip), %rdi
-    leaq  112(%rbx), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  ou_solv_best(%rip), %rdi
-    leaq  144(%rbx), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  ou_basis_gens(%rip), %rdi
-    leaq  176(%rbx), %rsi
-    movq  $128, %rdx
-    call  ouro_memcpy
-    leaq  ou_basis_depths(%rip), %rdi
-    leaq  304(%rbx), %rsi
-    movq  $32, %rdx
-    call  ouro_memcpy
-    leaq  ou_nn_w1(%rip), %rdi
-    leaq  336(%rbx), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
-    leaq  ou_nn_w2(%rip), %rdi
-    leaq  848(%rbx), %rsi
-    movq  $1024, %rdx
-    call  ouro_memcpy
-    leaq  ou_archive_sigs(%rip), %rdi
-    leaq  1872(%rbx), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
-    leaq  ou_archive_gens(%rip), %rdi
-    leaq  2384(%rbx), %rsi
-    movq  $2048, %rdx
-    call  ouro_memcpy
-    leaq  ou_archive_depths(%rip), %rdi
-    leaq  4432(%rbx), %rsi
-    movq  $512, %rdx
-    call  ouro_memcpy
+    checkpoint_fields .Lcheckpoint_restore
 
     # Rebuild Archive native JIT functions sequentially (0 -> r14-1) so OP_CALL chains resolve!
     movq  $0, ou_archive_cnt(%rip)
