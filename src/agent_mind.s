@@ -30,6 +30,7 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -309,8 +310,7 @@ ouro_active_mind_step:
 .globl ouro_mind_trial_step
 ouro_mind_trial_step:
     movq  ouro_mind_trial_activation(%rip), %rdx
-    testq %rdx, %rdx
-    jz    ouro_active_mind_step
+    gas_test_jz q, %rdx, ouro_active_mind_step
     leaq  ouro_mind_arch_genome(%rip), %rsi
     jmp   ouro_mind_step_compiled
 
@@ -725,8 +725,7 @@ ouro_mind_step_compiled:
 
     # If JIT-compiled native activation fn_ptr is present, invoke it directly!
     movq  40(%rsp), %rax
-    testq %rax, %rax
-    jz    .Lmsc_act_sw
+    gas_test_jz q, %rax, .Lmsc_act_sw
     movq  %rbx, %rdi
     call  *%rax
     movq  %rax, %rbx
@@ -1237,8 +1236,7 @@ ouro_mind_complete_language:
     call  ouro_active_mind_step
 .Llang_prefix:
     movzbl (%r12), %edi
-    testl %edi, %edi
-    jz    .Llang_generate
+    gas_test_jz l, %edi, .Llang_generate
     call  ouro_char_to_tok
     movq  %rax, %rdi
     call  ouro_active_mind_step
@@ -1251,8 +1249,7 @@ ouro_mind_complete_language:
 .Llang_next:
     call  ouro_mind_predict_text
     movl  %eax, %ebx
-    testl %ebx, %ebx
-    jz    .Llang_done
+    gas_test_jz l, %ebx, .Llang_done
     movq  %rbx, %rdi
     call  ouro_tok_to_char
     movb  %al, (%r12)
@@ -1277,8 +1274,7 @@ ouro_mind_extract_nums:
     xorq  %r8, %r8              # count of numbers extracted (0..2)
 .Lmen_scan:
     movzbl (%rdi), %eax
-    testb %al, %al
-    jz    .Lmen_done
+    gas_test_jz b, %al, .Lmen_done
     cmpb  $'0', %al
     jb    .Lmen_next
     cmpb  $'9', %al
@@ -1324,8 +1320,7 @@ ouro_mind_exec_tool:
     movq  ou_mind_arg1(%rip), %rax
     movq  %rax, ouro_mind_last_tool_arg1(%rip)
 
-    testq %rdi, %rdi
-    je    .Lmet_jit
+    gas_test_jz q, %rdi, .Lmet_jit
     cmpq  $1, %rdi
     je    .Lmet_add
     cmpq  $2, %rdi
@@ -1455,8 +1450,7 @@ ouro_mind_encode_prompt:
     movq  %r12, %rcx
 .Lmep_find_current:
     movzbl (%rcx), %eax
-    testb %al, %al
-    jz    .Lmep_reset
+    gas_test_jz b, %al, .Lmep_reset
     cmpb  $10, %al
     jne   .Lmep_find_next
     cmpb  $'u', %r8b
@@ -1500,12 +1494,10 @@ ouro_mind_encode_prompt:
     rep movsl
 .Lmep_token:
     movzbl (%r12), %edi
-    testb %dil, %dil
-    jz    .Lmep_d
+    gas_test_jz b, %dil, .Lmep_d
     call  ouro_char_to_tok
     movq  %rax, %rdi
-    testq %r13, %r13
-    jz    .Lmep_cand
+    gas_test_jz q, %r13, .Lmep_cand
     cmpq  $2, %r13
     je    .Lmep_record
     call  ouro_mind_trial_step
@@ -1523,8 +1515,7 @@ ouro_mind_encode_prompt:
     incq  %r12
     jmp   .Lmep_l
 .Lmep_d:
-    testq %r14, %r14
-    jz    .Lmep_return
+    gas_test_jz q, %r14, .Lmep_return
     leaq  ou_mind_history(%rip), %rsi
     leaq  ou_mind_h(%rip), %rdi
     xorl  %ecx, %ecx
@@ -1535,8 +1526,7 @@ ouro_mind_encode_prompt:
     incq  %rcx
     cmpq  $MIND_HID, %rcx
     jb    .Lmep_residual
-    testq %r15, %r15
-    jz    .Lmep_return
+    gas_test_jz q, %r15, .Lmep_return
     cmpq  %r14, %r15
     je    .Lmep_return
     leaq  ou_mind_previous_user(%rip), %rsi
@@ -1599,8 +1589,7 @@ ouro_mind_app_u64:
     jnz   .Lmau_div
     xorq  %r10, %r10
 .Lmau_rev:
-    testq %rcx, %rcx
-    jz    .Lmau_d
+    gas_test_jz q, %rcx, .Lmau_d
     decq  %rcx
     movzbl (%r9,%rcx,1), %eax
     movb  %al, (%r8,%r10,1)
@@ -1710,8 +1699,7 @@ ouro_mind_infer_context:
 .endif
     movq  %rax, %r15            # predicted token
     movq  40(%rsp), %rdi
-    testq %rdi, %rdi
-    jz    .Lmi_decision
+    gas_test_jz q, %rdi, .Lmi_decision
     cmpq  32(%rsp), %r13
     jne   .Lmi_decision
     call  ouro_mind_text_rank
@@ -1719,8 +1707,7 @@ ouro_mind_infer_context:
 .Lmi_decision:
 
     # EOS -> stop speaking
-    testq %r15, %r15
-    jz    .Lmi_eos
+    gas_test_jz q, %r15, .Lmi_eos
 
     cmpb  $0, 17(%rsp)
     je    .Lmi_check_tool
@@ -1948,8 +1935,7 @@ ouro_utf8_text_prefix:
     movzbl (%r8,%rdx,1), %esi
     cmpb  $0, (%rsp)
     jne   .Lmup_continuation
-    testb %sil, %sil
-    jz    .Lmup_done
+    gas_test_jz b, %sil, .Lmup_done
     cmpb  $0x80, %sil
     jb    .Lmup_accept
     cmpb  $0xc2, %sil
@@ -1996,8 +1982,7 @@ ouro_mind_observe_prompt:
 .globl ouro_mind_begin_reply
 ouro_mind_begin_reply:
     movzbl ouro_mind_arch_genome+MIND_PROMPT_MODE_OFFSET(%rip), %eax
-    testl %eax, %eax
-    je    .Lmbr_done
+    gas_test_jz l, %eax, .Lmbr_done
     cmpl  $MIND_PROMPT_MEAN, %eax
     je    .Lmbr_mean
     leaq  ou_mind_h(%rip), %rsi
@@ -2059,8 +2044,7 @@ ouro_mind_should_read:
     xorl  %r8d, %r8d
 .Lmsr_mask:
     lodsb
-    testb %al, %al
-    jz    .Lmsr_mask_end
+    gas_test_jz b, %al, .Lmsr_mask_end
     cmpb  $96, %al
     jne   .Lmsr_unquoted
     cmpq  $0, MIND_READ_SPLIT(%rsp)
@@ -2086,8 +2070,7 @@ ouro_mind_should_read:
     movq  %rsp, %rdi
 .Lmsr_pair:
     movq  MIND_READ_SPLIT(%rsp), %rax
-    testq %rax, %rax
-    jz    .Lmsr_encode
+    gas_test_jz q, %rax, .Lmsr_encode
     # Pair the request lead-in with the ending so the decision sees both cues.
     movb  $0, (%rax)
     movl  $1, %esi
@@ -2156,8 +2139,7 @@ ouro_mind_tool_features:
     andl  $0xffff, %r10d
     jmp   .Lmtf_byte
 .Lmtf_boundary:
-    testl %r10d, %r10d
-    jz    .Lmtf_next
+    gas_test_jz l, %r10d, .Lmtf_next
     imull $0x9e3779b1, %r9d, %r9d
     shrl  $25, %r9d
     movb  $1, (%rsi,%r9,1)
@@ -2356,14 +2338,12 @@ ouro_mind_teach_read:
     cmpq  %r12, %rax
     je    .Lmtr_done
     movq  %rax, %r13
-    testq %r13, %r13
-    jz    .Lmtr_positive
+    gas_test_jz q, %r13, .Lmtr_positive
     movq  %r13, %rdi
     movl  $-1, %esi
     call  ouro_mind_update_tool_head
 .Lmtr_positive:
-    testq %r12, %r12
-    jz    .Lmtr_done
+    gas_test_jz q, %r12, .Lmtr_done
     movq  %r12, %rdi
     movl  $1, %esi
     call  ouro_mind_update_tool_head
@@ -2488,8 +2468,7 @@ ouro_mind_learn_pair:
 
 .Lmlp_advance:
     # Stop after training EOS token
-    testq %r14, %r14
-    jz    .Lmlp_done
+    gas_test_jz q, %r14, .Lmlp_done
 
     # If target is a tool call, execute tool so feedback enters next state!
     cmpq  $MIND_TOOL_BASE, %r14
@@ -2526,8 +2505,7 @@ ouro_mind_update_readout_at:
     jae   .Lmlp_ub
     movslq (%rsi,%rcx,4), %rdx
     sarq  $4, %rdx
-    testq %rdx, %rdx
-    jz    .Lmlp_ujn
+    gas_test_jz q, %rdx, .Lmlp_ujn
     movq  %rcx, %r8
     imulq $MIND_VOCAB, %r8
     leaq  (%r8,%r14,1), %r9     # idx(j, y)
@@ -2637,8 +2615,7 @@ ouro_mind_teach_str:
     cmpq  $11, %rcx
     jae   .Lmts_end
     movzbl (%rsi), %edi
-    testb %dil, %dil
-    jz    .Lmts_end
+    gas_test_jz b, %dil, .Lmts_end
     cmpb  $'<', %dil
     jne   .Lmts_char
     cmpb  $'r', 1(%rsi)
@@ -2713,8 +2690,7 @@ ouro_mind_eval_arch:
     jne   .Lmea_m
     addq  $100, %r13
 .Lmea_m:
-    testq %rbx, %rbx
-    jz    .Lmea_tn
+    gas_test_jz q, %rbx, .Lmea_tn
     cmpq  $MIND_TOOL_BASE, %rbx
     jb    .Lmea_f
     movq  %rbx, %rdi
@@ -2787,8 +2763,7 @@ ouro_mind_install_arch:
     movzbl 0(%rax), %edi        # act_kind
     movzbl 4(%rax), %esi        # basis_slot
     call  ouro_act_jit_compile
-    testq %rax, %rax
-    jz    .Lmia_fail
+    gas_test_jz q, %rax, .Lmia_fail
     movq  %rax, %r12            # new act jit_buf
     movq  %rdx, %r13            # new act fn_ptr
 
@@ -2799,8 +2774,7 @@ ouro_mind_install_arch:
     #    jmp *%r11
     movq  $4096, %rdi
     call  jit_create
-    testq %rax, %rax
-    jz    .Lmia_fail_act
+    gas_test_jz q, %rax, .Lmia_fail_act
     movq  %rax, %r14            # new wrapper jit_buf
 
     # movabs $ouro_mind_arch_genome, %rsi (48 BE imm64)
@@ -2826,8 +2800,7 @@ ouro_mind_install_arch:
 
     movq  %r14, %rdi
     call  jit_finalize
-    testq %rax, %rax
-    jz    .Lmia_fail_both
+    gas_test_jz q, %rax, .Lmia_fail_both
     movq  %rax, %r15            # wrapper fn_ptr
 
     # hotplug_hook can replace an active jump while retaining the original
@@ -2854,13 +2827,11 @@ ouro_mind_install_arch:
 
     # Free old JIT pages (strict bounded memory!)
     movq  ou_mind_jit_active(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lmia_f1
+    gas_test_jz q, %rdi, .Lmia_f1
     call  jit_destroy
 .Lmia_f1:
     movq  ou_mind_act_jit_active(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lmia_f2
+    gas_test_jz q, %rdi, .Lmia_f2
     call  jit_destroy
 .Lmia_f2:
     movq  %r14, ou_mind_jit_active(%rip)
@@ -2971,8 +2942,7 @@ ouro_evolve_mind_arch:
     movq  0(%rsp), %rax
     movq  %rax, ouro_mind_arch_genome(%rip)
     call  ouro_mind_install_arch
-    testq %rax, %rax
-    jz    .Lema_restore
+    gas_test_jz q, %rax, .Lema_restore
     movq  %r12, ouro_mind_arch_score(%rip)
     jmp   .Lema_ret
 .Lema_restore:
@@ -2996,14 +2966,12 @@ ouro_mind_cleanup:
     movq  $0, ou_mind_hook_active(%rip)
 .Lmc_f1:
     movq  ou_mind_jit_active(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lmc_f2
+    gas_test_jz q, %rdi, .Lmc_f2
     call  jit_destroy
     movq  $0, ou_mind_jit_active(%rip)
 .Lmc_f2:
     movq  ou_mind_act_jit_active(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lmc_d
+    gas_test_jz q, %rdi, .Lmc_d
     call  jit_destroy
     movq  $0, ou_mind_act_jit_active(%rip)
 .Lmc_d:
@@ -3075,8 +3043,7 @@ ouro_mind_print_demo:
     jae   .Lmpd_done
     movq  %r13, %rax
     # Map 0->0("hi"), 1->2("add 7 5"), 2->4("eval 42"), 3->7("status")
-    testq %r13, %r13
-    je    .Lmpd_i0
+    gas_test_jz q, %r13, .Lmpd_i0
     cmpq  $1, %r13
     je    .Lmpd_i1
     cmpq  $2, %r13
@@ -3164,11 +3131,9 @@ ouro_quine_align_step:
     # [0]=self_data, [8]=self_len, [16]=re_jit, [24]=re_data, [32]=re_len
 
     movq  ouro_cur_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Loqa_done
+    gas_test_jz q, %rdi, .Loqa_done
     movq  ouro_cur_fn(%rip), %rax
-    testq %rax, %rax
-    jz    .Loqa_done
+    gas_test_jz q, %rax, .Loqa_done
     movq  %rax, 0(%rsp)         # self_data ptr (live hotplugged x86_64 code!)
     call  jit_pos
     movq  %rax, 8(%rsp)         # self_len
@@ -3256,8 +3221,7 @@ ouro_quine_align_step:
 .Loqa_recompile:
     # Recompile the model's decompiled ASM source back into x86_64 machine code!
     gas_call_addr ou_quine_pred_gen, ouro_jit_compile
-    testq %rax, %rax
-    jz    .Loqa_done
+    gas_test_jz q, %rax, .Loqa_done
     movq  %rax, 16(%rsp)        # re_jit
     movq  %rdx, 24(%rsp)        # re_data (compiled x86_64 machine code ptr!)
     movq  %rax, %rdi

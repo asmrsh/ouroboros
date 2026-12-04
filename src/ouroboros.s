@@ -1,6 +1,7 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -783,8 +784,7 @@ ouro_nn_sample_op:
     incq  %rcx
     jmp   .Lnns_sum
 .Lnns_draw:
-    testq %rdx, %rdx
-    jz    .Lnns_fb
+    gas_test_jz q, %rdx, .Lnns_fb
     gas_push rdx
     call  ouro_rand
     gas_pop rcx
@@ -844,16 +844,14 @@ ouro_nn_update:
     cmpq  $NN_HID, %r13
     jae   .Lnnu_w1
     movl  (%r14,%r13,4), %eax
-    testl %eax, %eax
-    jz    .Lnnu_jn              # ReLU inactive -> zero gradient
+    gas_test_jz l, %eax, .Lnnu_jn  # ReLU inactive -> zero gradient
     xorq  %rbx, %rbx            # k = 0..15
 .Lnnu_k:
     cmpq  $NN_OUT, %rbx
     jae   .Lnnu_jn
     movl  (%rdi,%rbx,4), %edx   # cnt[k]
     movq  $-1, %rsi
-    testl %edx, %edx
-    jz    .Lnnu_apply
+    gas_test_jz l, %edx, .Lnnu_apply
     movq  $4, %rsi
 .Lnnu_apply:
     movq  %r13, %rcx
@@ -886,8 +884,7 @@ ouro_nn_update:
     jae   .Lnnu_done
     movslq (%r14,%r13,4), %rdx
     sarq  $4, %rdx              # scaled input feature (0..4)
-    testq %rdx, %rdx
-    jz    .Lnnu_in
+    gas_test_jz q, %rdx, .Lnnu_in
     xorq  %rbx, %rbx            # j = 0..15
 .Lnnu_wj:
     cmpq  $NN_HID, %rbx
@@ -944,8 +941,7 @@ ouro_resolve_call_fn:
     testq $0x80, %rdi
     jz    .Lorcf_arch
     movq  ou_basis_cnt(%rip), %rcx
-    testq %rcx, %rcx
-    jz    .Lorcf_arch
+    gas_test_jz q, %rcx, .Lorcf_arch
     movq  %rdi, %rax
     andq  $0x7F, %rax
     xorq  %rdx, %rdx
@@ -957,8 +953,7 @@ ouro_resolve_call_fn:
     ret
 .Lorcf_arch:
     movq  ou_archive_cnt(%rip), %rcx
-    testq %rcx, %rcx
-    jz    .Lorcf_none
+    gas_test_jz q, %rcx, .Lorcf_none
     movq  %rdi, %rax
     andq  $0x7F, %rax
     xorq  %rdx, %rdx
@@ -991,8 +986,7 @@ ouro_genome_depth:
     andl  $255, %eax
     movq  %rax, %rdi
     call  ouro_resolve_call_fn
-    testq %rax, %rax
-    jz    .Logd_n
+    gas_test_jz q, %rax, .Logd_n
     incq  %rdx
     cmpq  %r13, %rdx
     jbe   .Logd_n
@@ -1011,15 +1005,13 @@ ouro_mutate_genome:
     # %r15 = use_nn flag
     gas_save_args r12, r13, r15
 .Lomg_l:
-    testq %r13, %r13
-    jz    .Lomg_d
+    gas_test_jz q, %r13, .Lomg_d
     call  ouro_rand
     movq  %rax, %r14
     movq  %r14, %rcx
     andq  $7, %rcx              # slot 0..7
 
-    testq %r15, %r15
-    jz    .Lomg_unif
+    gas_test_jz q, %r15, .Lomg_unif
     gas_push rcx
     call  ouro_nn_sample_op
     gas_pop rcx
@@ -1159,8 +1151,7 @@ ouro_vm_exec:
     movq  %r8, %r14             # preserve dst index across resolve + native call
     movq  %r10, %rdi            # imm8
     call  ouro_resolve_call_fn
-    testq %rax, %rax
-    jz    .Love_call_skip
+    gas_test_jz q, %rax, .Love_call_skip
     movq  %rax, %r11            # native x86_64 JIT fn_ptr (Archive or Math Basis!)
     movq  %rbx, %rdi            # arg = vm[src]
     call  *%r11
@@ -1351,8 +1342,7 @@ ouro_jit_compile:
 
     movq  $4096, %rdi
     call  jit_create
-    testq %rax, %rax
-    jz    .Lojc_fail
+    gas_test_jz q, %rax, .Lojc_fail
     movq  %rax, %r13            # jit_buf
 
     # Emit prologue: zero rcx, rdx, rsi; mov rdi -> rax
@@ -1524,8 +1514,7 @@ ouro_jit_compile:
     #   add $8, %rsp; pop %rsi; pop %rdx; pop %rcx; pop %rax
     movq  16(%rsp), %rdi        # imm8
     call  ouro_resolve_call_fn
-    testq %rax, %rax
-    jz    .Lojc_next
+    gas_test_jz q, %rax, .Lojc_next
     movq  %rax, %r15            # r15 = fn_ptr (u64)
 
     # Compute stack slot disp for raw dst/src reg index (0..3 -> 32,24,16,8)
@@ -1584,8 +1573,7 @@ ouro_jit_compile:
 
     movq  %r13, %rdi
     call  jit_finalize
-    testq %rax, %rax
-    jz    .Lojc_free_fail
+    gas_test_jz q, %rax, .Lojc_free_fail
     movq  %rax, %rdx            # fn_ptr
     movq  %r13, %rax            # jit_buf
     jmp   .Lojc_done
@@ -1658,8 +1646,7 @@ ouro_propose:
 
     # Seed candidate from Archive (bootstrap!) or current proposer genome
     movq  ou_archive_cnt(%rip), %rax
-    testq %rax, %rax
-    jz    .Lopr_seed_cur
+    gas_test_jz q, %rax, .Lopr_seed_cur
     call  ouro_rand
     xorq  %rdx, %rdx
     divq  ou_archive_cnt(%rip)
@@ -1717,8 +1704,7 @@ ouro_propose:
 
 .Lopr_score:
     # ZPD reward: peak around live_loss=48 (stumps current solver, still learnable!)
-    testq %r15, %r15
-    jz    .Lopr_next            # already solved by live solver -> boring
+    gas_test_jz q, %r15, .Lopr_next  # already solved by live solver -> boring
     movq  $256, %rbx
     movq  %r15, %rax
     subq  $48, %rax
@@ -1786,8 +1772,7 @@ ouro_solve:
     xorq  %r13, %r13            # step = 0
 
 .Losv_step:
-    testq %r12, %r12
-    jz    .Losv_done
+    gas_test_jz q, %r12, .Losv_done
     cmpq  $SOLV_MAX_STEPS, %r13
     jae   .Losv_done
 
@@ -1802,8 +1787,7 @@ ouro_solve:
     cmpq  $200, %r14
     jb    .Losv_cp
     movq  ou_archive_cnt(%rip), %rax
-    testq %rax, %rax
-    jz    .Losv_cp
+    gas_test_jz q, %rax, .Losv_cp
     call  ouro_rand
     xorq  %rdx, %rdx
     divq  ou_archive_cnt(%rip)
@@ -1833,8 +1817,7 @@ ouro_solve:
     leaq  ou_solv_best(%rip), %rdi
     leaq  ou_solv_cand(%rip), %rsi
     call  ouro_copy_genome
-    testq %r12, %r12
-    jz    .Losv_done
+    gas_test_jz q, %r12, .Losv_done
 
 .Losv_next_pop:
     incq  %r14
@@ -1942,8 +1925,7 @@ ouro_nn_run_compiled:
 
     # Apply evolved computational-graph skip/gate topology
     movq  8(%rsp), %rax         # skip_kind
-    testq %rax, %rax
-    jz    .Lnrc_ost
+    gas_test_jz q, %rax, .Lnrc_ost
     movq  %r12, %rdx
     andq  $7, %rdx
     leaq  ou_nn_feat(%rip), %rcx
@@ -2005,12 +1987,10 @@ ouro_act_jit_compile:
 
     movq  $4096, %rdi
     call  jit_create
-    testq %rax, %rax
-    jz    .Loaj_fail
+    gas_test_jz q, %rax, .Loaj_fail
     movq  %rax, %r14            # jit_buf
 
-    testq %r12, %r12
-    je    .Loaj_relu
+    gas_test_jz q, %r12, .Loaj_relu
     cmpq  $1, %r12
     je    .Loaj_abs
     cmpq  $2, %r12
@@ -2022,15 +2002,13 @@ ouro_act_jit_compile:
 
     # act_kind == 5: BasisB — directly invoke dynamically promoted Math Basis primitive!
     movq  ou_basis_cnt(%rip), %rcx
-    testq %rcx, %rcx
-    jz    .Loaj_xor             # fallback until first basis primitive promoted
+    gas_test_jz q, %rcx, .Loaj_xor  # fallback until first basis primitive promoted
     movq  %r13, %rax
     xorq  %rdx, %rdx
     divq  %rcx
     leaq  ou_basis_fns(%rip), %rax
     movq  (%rax,%rdx,8), %r12   # basis fn_ptr
-    testq %r12, %r12
-    jz    .Loaj_xor
+    gas_test_jz q, %r12, .Loaj_xor
 
     # Emit: sub $8,%rsp; movabs $basis_fn,%r11; call *%r11; add $8,%rsp; and $127,%eax; ret
     ouro_emit_u8s %r14, 0x48, 0x83, 0xEC, 0x08, 0x49, 0xBB
@@ -2077,8 +2055,7 @@ ouro_act_jit_compile:
 .Loaj_fin:
     movq  %r14, %rdi
     call  jit_finalize
-    testq %rax, %rax
-    jz    .Loaj_free
+    gas_test_jz q, %rax, .Loaj_free
     movq  %rax, %rdx
     movq  %r14, %rax
     gas_pop r14, r13, r12
@@ -2102,8 +2079,7 @@ ouro_policy_jit_compile:
 
     movq  $4096, %rdi
     call  jit_create
-    testq %rax, %rax
-    jz    .Lopj_fail
+    gas_test_jz q, %rax, .Lopj_fail
     movq  %rax, %r14
 
     # movabs $act_fn_ptr, %rdi (48 BF imm64)
@@ -2145,8 +2121,7 @@ ouro_policy_jit_compile:
 
     movq  %r14, %rdi
     call  jit_finalize
-    testq %rax, %rax
-    jz    .Lopj_free
+    gas_test_jz q, %rax, .Lopj_free
     movq  %rax, %rdx
     movq  %r14, %rax
     gas_pop r14, r13, r12
@@ -2171,34 +2146,29 @@ ouro_install_policy_graph:
     movzbl 0(%r12), %edi        # act_kind
     movzbl 5(%r12), %esi        # basis_slot
     call  ouro_act_jit_compile
-    testq %rax, %rax
-    jz    .Loipg_fail
+    gas_test_jz q, %rax, .Loipg_fail
     movq  %rax, 0(%rsp)         # new_act_jit
     movq  %rdx, %r13            # new_act_fn
 
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  ouro_policy_jit_compile
-    testq %rax, %rax
-    jz    .Loipg_fail_act
+    gas_test_jz q, %rax, .Loipg_fail_act
     movq  %rax, 8(%rsp)         # new_pol_jit
     movq  %rdx, 16(%rsp)        # new_pol_fn
 
     # Restore previous policy hook if active
     gas_call_addr ou_policy_hook_slot, hotplug_is_active
-    testq %rax, %rax
-    jz    .Loipg_free_old
+    gas_test_jz q, %rax, .Loipg_free_old
     gas_call_addr ou_policy_hook_slot, hotplug_restore
 
 .Loipg_free_old:
     movq  ou_policy_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Loipg_free_old_act
+    gas_test_jz q, %rdi, .Loipg_free_old_act
     call  jit_destroy
 .Loipg_free_old_act:
     movq  ou_act_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Loipg_hook
+    gas_test_jz q, %rdi, .Loipg_hook
     call  jit_destroy
 
 .Loipg_hook:
@@ -2244,14 +2214,12 @@ ouro_eval_graph_score:
     movq  $0, 16(%rsp)
 
     movq  ou_archive_cnt(%rip), %rax
-    testq %rax, %rax
-    jz    .Loegs_done
+    gas_test_jz q, %rax, .Loegs_done
 
     movzbl 0(%r12), %edi
     movzbl 5(%r12), %esi
     call  ouro_act_jit_compile
-    testq %rax, %rax
-    jz    .Loegs_done
+    gas_test_jz q, %rax, .Loegs_done
     movq  %rax, 0(%rsp)
     movq  %rdx, 8(%rsp)
 
@@ -2295,8 +2263,7 @@ ouro_eval_graph_score:
     incq  %rcx
     jmp   .Loegs_tp
 .Loegs_hit:
-    testq %rbx, %rbx
-    jz    .Loegs_next
+    gas_test_jz q, %rbx, .Loegs_next
     xorq  %r9, %r9              # hit_prob
     xorq  %rcx, %rcx
 .Loegs_hl:
@@ -2424,8 +2391,7 @@ ouro_evolve_graph:
     jmp   .Loeg_trial
 
 .Loeg_apply:
-    testq %r14, %r14
-    jz    .Loeg_done
+    gas_test_jz q, %r14, .Loeg_done
 
     # Commit winning computational graph, JIT-compile, and HOTPLUG `ouro_active_policy`!
     movq  ou_graph_best_cand(%rip), %rax
@@ -2435,8 +2401,7 @@ ouro_evolve_graph:
     movq  %r13, ou_graph_best_score(%rip)
 
     gas_call_addr ou_graph_genome, ouro_install_policy_graph
-    testq %rax, %rax
-    jz    .Loeg_done
+    gas_test_jz q, %rax, .Loeg_done
     movq  %rax, %rbx            # jit_bytes
     incq  ou_graph_rewrites(%rip)
 
@@ -2607,8 +2572,7 @@ ouro_state_save:
     gas_push rbx, r12, r13, r14
     subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
-    testq %r12, %r12
-    jz    .Loss_done
+    gas_test_jz q, %r12, .Loss_done
 
     # Pack the engine and mind into the fixed checkpoint buffer.
     leaq  ou_snap_buf(%rip), %rbx
@@ -2773,8 +2737,7 @@ ouro_state_load:
     gas_push rbx, r12, r13, r14
     subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
-    testq %r12, %r12
-    jz    .Losl_fresh
+    gas_test_jz q, %r12, .Losl_fresh
 
     movq  $SYS_OPEN, %rax
     movq  %r12, %rdi
@@ -2950,8 +2913,7 @@ ouro_state_load:
     leaq  ou_archive_gens(%rip), %rdi
     addq  %rax, %rdi
     call  ouro_jit_compile
-    testq %rax, %rax
-    jz    .Losl_reb_basis_init
+    gas_test_jz q, %rax, .Losl_reb_basis_init
     leaq  ou_archive_jits(%rip), %rcx
     movq  %rax, (%rcx,%rbx,8)
     leaq  ou_archive_fns(%rip), %rcx
@@ -2971,8 +2933,7 @@ ouro_state_load:
     leaq  ou_basis_gens(%rip), %rdi
     addq  %rax, %rdi
     call  ouro_jit_compile
-    testq %rax, %rax
-    jz    .Losl_reb_hooks
+    gas_test_jz q, %rax, .Losl_reb_hooks
     leaq  ou_basis_jits(%rip), %rcx
     movq  %rax, (%rcx,%rbx,8)
     leaq  ou_basis_fns(%rip), %rcx
@@ -2986,8 +2947,7 @@ ouro_state_load:
     cmpq  $0, ouro_mind_arch_rewrites(%rip)
     je    .Losl_policy
     call  ouro_mind_install_arch
-    testq %rax, %rax
-    jz    .Losl_policy
+    gas_test_jz q, %rax, .Losl_policy
     decq  ouro_mind_arch_rewrites(%rip)
 .Losl_policy:
     # Hotplug restored computational graph into `ouro_active_policy`
@@ -2995,8 +2955,7 @@ ouro_state_load:
 
     # Hotplug last mastered concept into `ouro_active_solver` if archive non-empty
     movq  ou_archive_cnt(%rip), %rax
-    testq %rax, %rax
-    jz    .Losl_log
+    gas_test_jz q, %rax, .Losl_log
     decq  %rax
     leaq  ou_archive_fns(%rip), %rcx
     movq  (%rcx,%rax,8), %rdx
@@ -3156,8 +3115,7 @@ _start:
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %rdi
     call  mem_dec_to_u64
-    testq %rax, %rax
-    jz    .Larg_next
+    gas_test_jz q, %rax, .Larg_next
     movq  %rax, ou_rng_state(%rip)
     jmp   .Larg_next
 
@@ -3224,8 +3182,7 @@ _start:
     subq  %r14, %rdi
     cmpq  $2, %rdi
     ja    .Ltransformer_threads_error
-    testq %rax, %rax
-    jz    .Ltransformer_threads_error
+    gas_test_jz q, %rax, .Ltransformer_threads_error
     cmpq  $64, %rax
     ja    .Ltransformer_threads_error
     movq  %rax, ouro_transformer_threads(%rip)
@@ -3275,8 +3232,7 @@ _start:
     call  mem_dec_to_u64
     cmpb  $0, (%rdi)
     jne   .Lreply_search_error
-    testq %rax, %rax
-    jz    .Lreply_search_error
+    gas_test_jz q, %rax, .Lreply_search_error
     movq  %rax, ou_reply_trials(%rip)
     jmp   .Lset_reply_gain
 .Lset_reply_arch_search:
@@ -3352,8 +3308,7 @@ _start:
     call  mem_dec_to_u64
     cmpb  $0, (%rdi)
     jne   .Linfill_candidate_error
-    testq %rax, %rax
-    jz    .Linfill_candidate_error
+    gas_test_jz q, %rax, .Linfill_candidate_error
     cmpq  $MIND_INFILL_CANDIDATES, %rax
     ja    .Linfill_candidate_error
     movq  %rax, ou_infill_limit(%rip)
@@ -3454,8 +3409,7 @@ _start:
     cmpq  $0, ou_reply_arch_search(%rip)
     jne   .Lreply_arch_error
     movq  ou_mind_weights_path(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lrun_fresh
+    gas_test_jz q, %rdi, .Lrun_fresh
     call  ouro_mind_load_language
     testq %rax, %rax
     jnz   .Lmind_weights_error
@@ -3466,8 +3420,7 @@ _start:
 
 .Lrun_demo:
     movzbl ou_prompt_mode(%rip), %eax
-    testl %eax, %eax
-    je    .Lrun_mode
+    gas_test_jz l, %eax, .Lrun_mode
     movb  %al, ouro_mind_arch_genome+MIND_PROMPT_MODE_OFFSET(%rip)
 .Lrun_mode:
     cmpq  $0, ou_dialogue_head(%rip)
@@ -3475,8 +3428,7 @@ _start:
     call  ouro_mind_enable_dialogue_head
 .Lrun_mode_select:
     movq  ou_infill_guard_path(%rip), %rdi
-    testq %rdi, %rdi
-    je    .Lrun_select_corpus
+    gas_test_jz q, %rdi, .Lrun_select_corpus
     cmpq  $0, ou_serve_port(%rip)
     je    .Linfill_guard_error
     cmpq  $0, ou_serve_only(%rip)
@@ -3603,8 +3555,7 @@ _start:
     cmpq  $65534, %rax
     ja    .Lserve_error
     leaq  ouro_transformer_init(%rip), %rax
-    testq %rax, %rax
-    jz    .Ltransformer_error
+    gas_test_jz q, %rax, .Ltransformer_error
     movq  ouro_transformer_weights(%rip), %rdi
     call  *%rax
     testq %rax, %rax
@@ -3633,8 +3584,7 @@ _start:
     cmpq  $0, ou_stop_requested(%rip)
     jne   .Lgen_sig_stop
     movq  ou_gens(%rip), %rax
-    testq %rax, %rax
-    jz    .Lgen_go              # gens == 0 -> continuous until signal!
+    gas_test_jz q, %rax, .Lgen_go  # gens == 0 -> continuous until signal!
     cmpq  %rax, %r12
     ja    .Lgen_summary
 .Lgen_go:
@@ -3675,23 +3625,20 @@ _start:
 
     # 3. MASTERY! Compile Solver's winning genome to native x86_64 via `jit`
     gas_call_addr ou_solv_best, ouro_jit_compile
-    testq %rax, %rax
-    jz    .Lgen_unsolved
+    gas_test_jz q, %rax, .Lgen_unsolved
     pushq %rax                  # new jit_buf
     gas_push rdx  # new fn_ptr
 
     # 4. LIVE SELF-MODIFICATION via `hotplug_hook(ouro_active_solver, new_fn)`!
     gas_call_addr ou_hook_slot, hotplug_is_active
-    testq %rax, %rax
-    jz    .Lgen_do_hook
+    gas_test_jz q, %rax, .Lgen_do_hook
     gas_call_addr ou_hook_slot, hotplug_restore
 
 .Lgen_do_hook:
     cmpq  $0, ou_cur_jit_owned(%rip)
     je    .Lgen_install_hook
     movq  ou_cur_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lgen_install_hook
+    gas_test_jz q, %rdi, .Lgen_install_hook
     call  jit_destroy
     movq  $0, ou_cur_jit_owned(%rip)
 
@@ -3795,8 +3742,7 @@ _start:
     cmpq  $2, %r13
     jae   .Lgen_do_basis
     movq  ou_archive_cnt(%rip), %rax
-    testq %rax, %rax
-    jz    .Lgen_next
+    gas_test_jz q, %rax, .Lgen_next
     andq  $3, %rax
     jnz   .Lgen_next
 .Lgen_do_basis:
@@ -3825,8 +3771,7 @@ _start:
     jnz   .Lgen_poll_http
     call  ouro_evolve_graph
     call  ouro_evolve_mind_arch
-    testq %rax, %rax
-    jz    .Lgen_poll_http
+    gas_test_jz q, %rax, .Lgen_poll_http
     gas_call_addr ou_mind_arch_1, ouro_print
     movq  ouro_mind_arch_rewrites(%rip), %rdi
     call  ouro_print_u64
@@ -3901,8 +3846,7 @@ _start:
     jne   .Lexit_ok
 .Ltext_begin_train:
     movq  ou_text_train_path(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Ltext_eval_only
+    gas_test_jz q, %rdi, .Ltext_eval_only
     cmpq  $0, ou_reply_arch_search(%rip)
     jne   .Ltext_arch_search
     cmpq  $0, ou_reply_trials(%rip)
@@ -3961,8 +3905,7 @@ _start:
     jne   .Ltext_error
 .Ltext_evaluate:
     movq  ou_text_eval_path(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Ltext_save
+    gas_test_jz q, %rdi, .Ltext_save
     cmpq  $0, ou_stop_requested(%rip)
     jne   .Ltext_save
     xorl  %esi, %esi
@@ -4041,30 +3984,25 @@ _start:
     call  ouro_mind_cleanup
     # Restore BOTH .text hotplug slots & cleanly free all JIT buffers (zero leaks!)
     gas_call_addr ou_hook_slot, hotplug_is_active
-    testq %rax, %rax
-    jz    .Lsum_rest_policy
+    gas_test_jz q, %rax, .Lsum_rest_policy
     gas_call_addr ou_hook_slot, hotplug_restore
 .Lsum_rest_policy:
     gas_call_addr ou_policy_hook_slot, hotplug_is_active
-    testq %rax, %rax
-    jz    .Lsum_free_pol
+    gas_test_jz q, %rax, .Lsum_free_pol
     gas_call_addr ou_policy_hook_slot, hotplug_restore
 .Lsum_free_pol:
     movq  ou_policy_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lsum_free_act
+    gas_test_jz q, %rdi, .Lsum_free_act
     call  jit_destroy
 .Lsum_free_act:
     movq  ou_act_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lsum_free_cur
+    gas_test_jz q, %rdi, .Lsum_free_cur
     call  jit_destroy
 .Lsum_free_cur:
     cmpq  $0, ou_cur_jit_owned(%rip)
     je    .Lsum_free_basis
     movq  ou_cur_jit(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lsum_free_basis
+    gas_test_jz q, %rdi, .Lsum_free_basis
     call  jit_destroy
 .Lsum_free_basis:
     xorq  %r12, %r12
@@ -4073,8 +4011,7 @@ _start:
     jae   .Lsum_free_arch
     leaq  ou_basis_jits(%rip), %rax
     movq  (%rax,%r12,8), %rdi
-    testq %rdi, %rdi
-    jz    .Lsum_fb_n
+    gas_test_jz q, %rdi, .Lsum_fb_n
     call  jit_destroy
 .Lsum_fb_n:
     incq  %r12
@@ -4086,8 +4023,7 @@ _start:
     jae   .Lsum_print
     leaq  ou_archive_jits(%rip), %rax
     movq  (%rax,%r12,8), %rdi
-    testq %rdi, %rdi
-    jz    .Lsum_fa_n
+    gas_test_jz q, %rdi, .Lsum_fa_n
     call  jit_destroy
 .Lsum_fa_n:
     incq  %r12

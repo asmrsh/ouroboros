@@ -1,4 +1,5 @@
 # Streaming character pretraining for the native recurrent model.
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
@@ -121,8 +122,7 @@ arch_core_best: .space ARCH_CORE_WORDS*4
 ouro_text_corpus:
     cmpq  $TEXT_REPLY_EVAL, %rsi
     jne   .Ltc_check_core
-    testq %rdx, %rdx
-    jz    .Ltc_unsupported
+    gas_test_jz q, %rdx, .Ltc_unsupported
 .Ltc_check_core:
     cmpq  $2, %rsi
     jne   .Ltc_open
@@ -167,8 +167,7 @@ ouro_text_corpus:
     movq  $RECORD_EMPTY, 8(%rsp)
     movq  %r9, 16(%rsp)          # zero for flat text
     movq  $0, text_reply_prefix(%rip)
-    testq %r13, %r13
-    jz    .Ltc_begin
+    gas_test_jz q, %r13, .Ltc_begin
     cmpq  $TEXT_REPLY_EVAL, %r13
     je    .Ltc_begin
     movq  $0, text_average_count(%rip)
@@ -227,8 +226,7 @@ ouro_text_corpus:
     je    .Ltc_text
     cmpb  $9, %dil
     je    .Ltc_separator
-    testb %dil, %dil
-    jz    .Ltc_read_error
+    gas_test_jz b, %dil, .Ltc_read_error
     cmpq  $RECORD_EVIDENCE, 8(%rsp)
     je    .Ltc_evidence_byte
     cmpq  $RECORD_REPLY_START, 8(%rsp)
@@ -264,8 +262,7 @@ ouro_text_corpus:
 .Ltc_infill_byte:
     cmpb  $10, %dil
     je    .Ltc_end_line
-    testb %dil, %dil
-    jz    .Ltc_read_error
+    gas_test_jz b, %dil, .Ltc_read_error
     cmpb  $9, %dil
     je    .Ltc_infill_tab
     cmpb  $30, %dil
@@ -412,8 +409,7 @@ ouro_text_corpus:
     call  text_predict
     cmpq  $0, ouro_text_code_records(%rip)
     je    .Ltc_count_target
-    testq %rax, %rax
-    jz    .Ltc_count_target
+    gas_test_jz q, %rax, .Ltc_count_target
     movq  (%rsp), %rdi
     call  ouro_tok_to_char
     cmpb  text_raw_byte(%rip), %al
@@ -528,10 +524,8 @@ ouro_text_corpus:
     call  text_start_line
     jmp   .Ltc_byte
 .Ltc_finish:
-    testq %r15, %r15
-    jz    .Ltc_read_error
-    testq %r13, %r13
-    jz    .Ltc_close
+    gas_test_jz q, %r15, .Ltc_read_error
+    gas_test_jz q, %r13, .Ltc_close
     cmpq  $TEXT_REPLY_EVAL, %r13
     je    .Ltc_close
     cmpq  $0, text_average_count(%rip)
@@ -611,8 +605,7 @@ ouro_infill_prompt:
 
 text_infill_append:
     lodsb
-    testb %al, %al
-    jz    .Ltia_done
+    gas_test_jz b, %al, .Ltia_done
     cmpq  %rdx, %rdi
     jae   .Ltia_overflow
     stosb
@@ -641,8 +634,7 @@ ouro_reply_search:
     movq  %rcx, %r15             # Best prefix score
     movq  %rdx, 0(%rsp)          # Number of corpus rows
 .Lrs_trial:
-    testq %r13, %r13
-    jz    .Lrs_finish
+    gas_test_jz q, %r13, .Lrs_finish
     cmpq  $0, ouro_stop_requested(%rip)
     jne   .Lrs_finish
     decq  %r13
@@ -774,8 +766,7 @@ ouro_reply_arch_search:
     # Match the candidate backend even if the checkpoint has never hotplugged.
     movq  0(%rsp), %rbx
     call  .Lras_open_trial
-    testq %rax, %rax
-    jz    .Lras_error
+    gas_test_jz q, %rax, .Lras_error
     movq  %rax, %r14
 .Lras_control:
     call  ouro_mind_enable_dialogue_head
@@ -794,8 +785,7 @@ ouro_reply_arch_search:
     js    .Lras_trial_error
     movq  %rax, 56(%rsp)         # weight-only validation hits
     movq  %rdx, 64(%rsp)         # validation row count
-    testq %r14, %r14
-    jz    .Lras_start_candidates
+    gas_test_jz q, %r14, .Lras_start_candidates
     call  .Lras_close_trial
     xorl  %r14d, %r14d
 .Lras_start_candidates:
@@ -871,8 +861,7 @@ ouro_reply_arch_search:
 .Lras_open_candidate:
     movq  %rax, %rbx
     call  .Lras_open_trial
-    testq %rax, %rax
-    jz    .Lras_error
+    gas_test_jz q, %rax, .Lras_error
     movq  %rax, %r14
     leaq  arch_head_before(%rip), %rsi
     leaq  ouro_mind_w_lm(%rip), %rax
@@ -915,8 +904,7 @@ ouro_reply_arch_search:
     xorl  %r14d, %r14d
     jmp   .Lras_next
 .Lras_trial_error:
-    testq %r14, %r14
-    jz    .Lras_error
+    gas_test_jz q, %r14, .Lras_error
     call  .Lras_close_trial
     jmp   .Lras_error
 .Lras_finish:
@@ -925,8 +913,7 @@ ouro_reply_arch_search:
     je    .Lras_none
     movq  %rax, ouro_mind_arch_genome(%rip)
     call  ouro_mind_install_arch
-    testq %rax, %rax
-    jz    .Lras_error
+    gas_test_jz q, %rax, .Lras_error
     movq  32(%rsp), %rax
     movq  %rax, ouro_mind_arch_score(%rip)
     movq  72(%rsp), %rax
@@ -993,8 +980,7 @@ ouro_reply_arch_search:
     movzbl %al, %esi
     call  ouro_act_jit_compile
     addq  $8, %rsp
-    testq %rax, %rax
-    jz    .Lras_open_done
+    gas_test_jz q, %rax, .Lras_open_done
     movq  %rdx, ouro_mind_trial_activation(%rip)
     movq  %rbx, ouro_mind_arch_genome(%rip)
 .Lras_open_done:
@@ -1015,8 +1001,7 @@ ouro_reply_arch_search:
 
 # Sample the trainable weights together without changing online training.
 text_maybe_average:
-    testq %r13, %r13
-    jz    .Ltma_done
+    gas_test_jz q, %r13, .Ltma_done
     testl $(TEXT_AVERAGE_INTERVAL-1), %r15d
     jz    text_add_average
 .Ltma_done:
@@ -1137,8 +1122,7 @@ text_predict:
     call  ouro_mind_logits_at
 .Ltp_score:
     movq  %rax, %r14
-    testq %r13, %r13
-    jz    .Ltp_count
+    gas_test_jz q, %r13, .Ltp_count
     cmpq  $0, ouro_text_softmax(%rip)
     jne   .Ltp_softmax
     cmpq  %r12, %rax
@@ -1305,8 +1289,7 @@ ouro_infill_learn_verified:
     movq  %rbx, %rdi
     leaq  MIND_CONTEXT_BYTES(%rbx), %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jz    .Lilv_try_smaller
+    gas_test_jz q, %rax, .Lilv_try_smaller
     addq  $INFILL_REPLAY_BYTES, %rbx
     incq  %r14
     jmp   .Lilv_anchor
@@ -1343,8 +1326,7 @@ ouro_infill_learn_verified:
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jz    .Lilv_blend_next
+    gas_test_jz q, %rax, .Lilv_blend_next
     leaq  infill_replay(%rip), %rbx
     xorl  %r14d, %r14d
 .Lilv_blend_replay:
@@ -1353,8 +1335,7 @@ ouro_infill_learn_verified:
     movq  %rbx, %rdi
     leaq  MIND_CONTEXT_BYTES(%rbx), %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jz    .Lilv_blend_next
+    gas_test_jz q, %rax, .Lilv_blend_next
     addq  $INFILL_REPLAY_BYTES, %rbx
     incq  %r14
     jmp   .Lilv_blend_replay
@@ -1456,8 +1437,7 @@ text_infill_teach_once:
     call  ouro_mind_begin_reply
 .Ltito_byte:
     movzbl (%r12), %edi
-    testb %dil, %dil
-    jz    .Ltito_end
+    gas_test_jz b, %dil, .Ltito_end
     call  ouro_char_to_tok
     movq  %rax, %r13
     movq  %rax, %rdi
@@ -1543,8 +1523,7 @@ text_softmax_readout:
     cmpq  $MIND_HID, %rbx
     je    .Ltsr_bias
     movl  (%r15,%rbx,4), %r9d
-    testl %r9d, %r9d
-    jz    .Ltsr_next_row
+    gas_test_jz l, %r9d, .Ltsr_next_row
     jmp   .Ltsr_tokens
 .Ltsr_bias:
     movl  $64, %r9d               # Bias steps have 4x probability scale.
@@ -1560,8 +1539,7 @@ text_softmax_readout:
     sarl  $TEXT_HEAD_SGD_BITS, %eax
     andl  $((1<<TEXT_HEAD_SGD_BITS)-1), %edx
     movl  %edx, (%r13,%rcx,4)
-    testl %eax, %eax
-    jz    .Ltsr_next_token
+    gas_test_jz l, %eax, .Ltsr_next_token
     addl  (%r12,%rcx,4), %eax
     cmpl  %r11d, %eax
     cmovgl %r11d, %eax
@@ -1677,8 +1655,7 @@ text_backprop:
     sarl  $TEXT_SGD_BITS, %eax
     andl  $((1 << TEXT_SGD_BITS)-1), %edx
     movl  %edx, (%rdi,%rbx,4)
-    testl %eax, %eax
-    jz    .Ltb_emb_next
+    gas_test_jz l, %eax, .Ltb_emb_next
     addl  (%r8,%rbx,4), %eax
     movl  $512, %edx
     cmpl  %edx, %eax
@@ -1755,15 +1732,13 @@ text_backprop:
     movl  $-128, %r9d
 .Ltb_update_rec:
     movl  (%rsi,%rcx,4), %eax
-    testl %eax, %eax
-    jz    .Ltb_update_next
+    gas_test_jz l, %eax, .Ltb_update_next
     addl  (%r10,%rcx,4), %eax
     movl  %eax, %edx
     sarl  $TEXT_SGD_BITS, %eax
     andl  $((1 << TEXT_SGD_BITS)-1), %edx
     movl  %edx, (%r10,%rcx,4)
-    testl %eax, %eax
-    jz    .Ltb_update_next
+    gas_test_jz l, %eax, .Ltb_update_next
     addl  (%rdi,%rcx,4), %eax
     cmpl  %r8d, %eax
     cmovgl %r8d, %eax

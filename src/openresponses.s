@@ -1,6 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
@@ -139,8 +140,7 @@ or_app_cstr:
     xorq  %rcx, %rcx
 .Loac_l:
     movzbl (%rsi,%rcx,1), %eax
-    testb %al, %al
-    jz    .Loac_d
+    gas_test_jz b, %al, .Loac_d
     movb  %al, (%rdi,%rcx,1)
     incq  %rcx
     jmp   .Loac_l
@@ -444,8 +444,7 @@ or_select_stream:
     movq %rsi, %r12
     leaq or_stream_key(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Lossel_done
+    gas_test_jz q, %rax, .Lossel_done
     leaq 4(%rax), %rcx
     cmpq %r12, %rcx
     jae .Lossel_done
@@ -473,8 +472,7 @@ or_reply_limit:
     movq %rsi, %r12
     leaq or_limit_key(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Lorl_done
+    gas_test_jz q, %rax, .Lorl_done
     movq %rax, %rdi
     xorl %eax, %eax
     movl $MIND_REPLY_MAX, %r8d
@@ -495,8 +493,7 @@ or_reply_limit:
     incq %rdi
     jmp .Lorl_digit
 .Lorl_end:
-    testl %eax, %eax
-    jz .Lorl_invalid
+    gas_test_jz l, %eax, .Lorl_invalid
     cmpb $',', %cl
     je .Lorl_done
     cmpb $'}', %cl
@@ -616,8 +613,7 @@ or_build_openresponses_json:
     movq  %rbx, %rdi
     leaq  or_external_teach(%rip), %rsi
     call  mem_starts_with
-    testq %rax, %rax
-    jz    .Lobor_teach_text
+    gas_test_jz q, %rax, .Lobor_teach_text
     cmpb  $0, 1(%r14)
     jne   .Lobor_teach_text
     xorl  %esi, %esi
@@ -661,8 +657,7 @@ or_build_openresponses_json:
     testq %rax, %rax
     js .Lobor_return
     movq %rax, %r14
-    testq %rdx, %rdx
-    jz .Lobor_wrap
+    gas_test_jz q, %rdx, .Lobor_wrap
     movq %rax, ou_http_external_len(%rip)
     xorl %r14d, %r14d
     jmp .Lobor_wrap
@@ -681,8 +676,7 @@ or_build_openresponses_json:
     leaq ou_http_input(%rip), %rdx
     leaq ou_http_external_args(%rip), %rcx
     call ouro_external_read_args
-    testq %rax, %rax
-    jz .Lobor_dialogue
+    gas_test_jz q, %rax, .Lobor_dialogue
     movq %rax, ou_http_external_len(%rip)
     xorl %r14d, %r14d
     jmp .Lobor_wrap
@@ -693,8 +687,7 @@ or_build_openresponses_json:
     leaq ou_http_context(%rip), %rcx
     call ouro_dialogue_prompt
     leaq ou_http_input(%rip), %rdi
-    testq %rax, %rax
-    jz .Lobor_mind
+    gas_test_jz q, %rax, .Lobor_mind
     movq %rax, %r12
     movq ou_http_json(%rip), %rdi
     movq ou_http_json_len(%rip), %rsi
@@ -727,23 +720,20 @@ or_build_openresponses_json:
     jmp .Lobor_model_result
 .Lobor_external_result:
     movq %rax, %r14
-    testq %r8, %r8
-    jz .Lobor_wrap
+    gas_test_jz q, %r8, .Lobor_wrap
     movq %rdx, (%rsp)
     movq %rcx, 8(%rsp)
     movq ou_http_json(%rip), %rdi
     movq ou_http_json_len(%rip), %rsi
     call ouro_external_exec_available
-    testq %rax, %rax
-    jz .Lobor_wrap
+    gas_test_jz q, %rax, .Lobor_wrap
     leaq ou_http_input(%rip), %rdi
     movq %r13, %rsi
     movq (%rsp), %rdx
     movq 8(%rsp), %rcx
     leaq ou_http_external_args(%rip), %r8
     call ouro_external_followup_args
-    testq %rax, %rax
-    jz .Lobor_wrap
+    gas_test_jz q, %rax, .Lobor_wrap
     movq %rax, ou_http_external_len(%rip)
     xorl %r14d, %r14d
     jmp .Lobor_wrap
@@ -926,8 +916,7 @@ or_send_sse:
     movl $or_hdr_sse_len, %edx
     call or_send_all
     movq (%rsp), %rdx
-    testq %rdx, %rdx
-    jz .Losse_item
+    gas_test_jz q, %rdx, .Losse_item
     movq %r12, %rdi
     leaq ou_http_text_events(%rip), %rsi
     call or_send_all

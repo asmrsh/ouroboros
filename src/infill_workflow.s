@@ -1,3 +1,4 @@
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
@@ -66,8 +67,7 @@ ouro_infill_request:
     movl $1, %r10d
     movl $8, %r11d
 .Lir_setup:
-    testq %r9, %r9
-    jz .Lir_error
+    gas_test_jz q, %r9, .Lir_error
     gas_push rbx, r12, r13, r14, r15
     subq $64, %rsp
     gas_save_args r12, r13
@@ -83,16 +83,14 @@ ouro_infill_request:
 .Lir_apply_available:
     call ouro_infill_apply_available
 .Lir_check_available:
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     movq %r14, %rsi
     leaq infill_request_source(%rip), %rdi
     movl $512, %ecx
 .Lir_copy:
     lodsb
     stosb
-    testb %al, %al
-    jz .Lir_parse
+    gas_test_jz b, %al, .Lir_parse
     cmpb $32, %al
     jae .Lir_copy_next
     cmpb $9, %al
@@ -113,16 +111,14 @@ ouro_infill_request:
     jne .Lir_find_separator
     movq %r14, %rdi
     call infill_separator
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     movb $0, (%rax)
     movq %r14, %rdi
     leaq 1(%rax), %r14
     cmpb $96, (%rdi)
     jne .Lir_bad
     call ouro_external_quoted_path
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     cmpb $0, (%rcx)
     jne .Lir_bad
     movb $0, -1(%rcx)
@@ -131,8 +127,7 @@ ouro_infill_request:
     movq %r14, %rcx
 .Lir_separator:
     movzbl (%rcx), %eax
-    testl %eax, %eax
-    jz .Lir_bad
+    gas_test_jz l, %eax, .Lir_bad
     cmpb $30, %al
     je .Lir_split
     incq %rcx
@@ -219,8 +214,7 @@ ouro_infill_request:
     leaq infill_arguments_key(%rip), %rdx
     movq %rsi, 24(%rsp)
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     movq %rax, %rdi
     movq 24(%rsp), %rsi
     leaq infill_received_args(%rip), %rdx
@@ -237,27 +231,23 @@ ouro_infill_request:
     movq 40(%rsp), %rsi
     movq 24(%rsp), %rdx
     call infill_verify_field
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     leaq infill_prefix_key(%rip), %rdi
     movq 48(%rsp), %rsi
     movq 24(%rsp), %rdx
     call infill_verify_field
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     leaq infill_suffix_key(%rip), %rdi
     movq 56(%rsp), %rsi
     movq 24(%rsp), %rdx
     call infill_verify_field
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
 .Lir_get_fragment:
     leaq infill_received_args(%rip), %rdi
     movq 24(%rsp), %rsi
     leaq infill_fragment_key(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Lir_bad
+    gas_test_jz q, %rax, .Lir_bad
     movq %rax, %rdi
     movq 24(%rsp), %rsi
     leaq infill_received_span(%rip), %rdx
@@ -364,8 +354,7 @@ infill_verify_field:
     leaq infill_received_args(%rip), %rdi
     movq %r13, %rsi
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Liv_fail
+    gas_test_jz q, %rax, .Liv_fail
     movq %rax, %rdi
     movq %r13, %rsi
     leaq infill_received_field(%rip), %rdx
@@ -411,8 +400,7 @@ infill_fragment_args:
     rep movsb
     movq %r12, %rsi
     call infill_escape_value
-    testq %r13, %r13
-    jz .Lifa_end
+    gas_test_jz q, %r13, .Lifa_end
     leaq infill_args_path(%rip), %rsi
     movl $INFILL_ARGS_PATH_BYTES, %ecx
     rep movsb
@@ -438,8 +426,7 @@ infill_fragment_args:
 infill_escape_value:
 .Lifa_byte:
     lodsb
-    testb %al, %al
-    jz .Lifa_value_done
+    gas_test_jz b, %al, .Lifa_value_done
     cmpb $10, %al
     je .Lifa_newline
     cmpb $9, %al

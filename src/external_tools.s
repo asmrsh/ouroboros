@@ -1,4 +1,5 @@
 # Native read-only external tool path. Codex owns command execution.
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
@@ -86,8 +87,7 @@ et_next_item:
     jne .Letn_none
     movq %rdi, (%rsp)
     call openresponses_value_end
-    testq %rax, %rax
-    jz .Letn_none
+    gas_test_jz q, %rax, .Letn_none
     movq %rax, %rdi
     movq %rax, %rdx
     movq 8(%rsp), %rsi
@@ -116,8 +116,7 @@ et_string_is:
     xorl %eax, %eax
     cmpq %rdx, %rdi
     jae .Letsi_done
-    testq %rdi, %rdi
-    jz .Letsi_done
+    gas_test_jz q, %rdi, .Letsi_done
     cmpb $'"', (%rdi)
     jne .Letsi_done
 .Letsi_byte:
@@ -125,8 +124,7 @@ et_string_is:
     cmpq %rdx, %rdi
     jae .Letsi_done
     movzbl (%rsi), %ecx
-    testl %ecx, %ecx
-    jz .Letsi_quote
+    gas_test_jz l, %ecx, .Letsi_quote
     cmpb %cl, (%rdi)
     jne .Letsi_done
     incq %rsi
@@ -163,8 +161,7 @@ et_has_exec:
     movq %r12, %rsi
     leaq et_tools(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Leth_no
+    gas_test_jz q, %rax, .Leth_no
     cmpb $'[', (%rax)
     jne .Leth_no
     leaq 1(%rax), %r15
@@ -172,8 +169,7 @@ et_has_exec:
     movq %r15, %rdi
     movq %r12, %rsi
     call et_next_item
-    testq %rax, %rax
-    jz .Leth_no
+    gas_test_jz q, %rax, .Leth_no
     movq %rax, %r13
     movq %rdx, %r14
     movq %rcx, %r15
@@ -185,8 +181,7 @@ et_has_exec:
     movq %r14, %rdx
     movq 8(%rsp), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Leth_advance
+    gas_test_jz q, %rax, .Leth_advance
     movq %r13, %rdi
     movq %r14, %rsi
     leaq et_name(%rip), %rdx
@@ -249,12 +244,10 @@ ouro_external_read_args:
     movq %rcx, %r13
     addq %rdi, %rsi
     call et_has_exec
-    testq %rax, %rax
-    jz .Leta_no
+    gas_test_jz q, %rax, .Leta_no
     movq %r12, %rdi
     call et_find_path
-    testq %rax, %rax
-    jz .Leta_no
+    gas_test_jz q, %rax, .Leta_no
     movq %rax, %r14
     movq %rdx, 528(%rsp)
     movq %rcx, %rdi
@@ -278,8 +271,7 @@ ouro_external_read_args:
 .Leta_predict:
     movq %rsp, %rdi
     call ouro_mind_should_read
-    testq %rax, %rax
-    jz .Leta_no
+    gas_test_jz q, %rax, .Leta_no
     movq %r13, %rdi
     movq %r14, %rsi
     movq 528(%rsp), %rdx
@@ -300,14 +292,12 @@ et_find_path:
     subq $8, %rsp
     call et_first_path
     addq $8, %rsp
-    testq %rax, %rax
-    jz .Letp_path_return
+    gas_test_jz q, %rax, .Letp_path_return
     movq %rcx, %rsi
 .Letp_extra_quote:
     movzbl (%rsi), %r8d
     incq %rsi
-    testl %r8d, %r8d
-    jz .Letp_path_return
+    gas_test_jz l, %r8d, .Letp_path_return
     cmpb $96, %r8b
     jne .Letp_extra_quote
     jmp .Letp_no
@@ -316,8 +306,7 @@ et_first_path:
     movq %rdi, %rsi
 .Leta_quote:
     lodsb
-    testb %al, %al
-    jz .Letp_no
+    gas_test_jz b, %al, .Letp_no
     cmpb $96, %al
     jne .Leta_quote
     movq %rsi, %r8
@@ -363,8 +352,7 @@ et_first_path:
     incq %rcx
     jmp .Leta_path
 .Leta_path_end:
-    testq %rcx, %rcx
-    jz .Letp_no
+    gas_test_jz q, %rcx, .Letp_no
     movq %rcx, %rdx
     movq %rsi, %rcx
 .if OURO_MIND_UTF8
@@ -394,8 +382,7 @@ et_then:
     xorl %eax, %eax
 .Lett_next:
     movzbl (%rdi), %r10d
-    testl %r10d, %r10d
-    je .Lett_done
+    gas_test_jz l, %r10d, .Lett_done
     cmpb $96, %r10b            # A later quoted path must follow the separator.
     je .Lett_done
     leaq et_then_literal(%rip), %r9
@@ -414,11 +401,9 @@ et_then:
     movq %rdi, %r8
 .Lett_match:
     movzbl (%r9), %ecx
-    testb %cl, %cl
-    jz .Lett_found
+    gas_test_jz b, %cl, .Lett_found
     movzbl (%r8), %edx
-    testb %dl, %dl
-    jz .Lett_done
+    gas_test_jz b, %dl, .Lett_done
     cmpb $'A', %dl
     jb .Lett_compare
     cmpb $'Z', %dl
@@ -464,8 +449,7 @@ et_compile_clause:
     subq $544, %rsp
     gas_save_args r12, r13
     call et_find_path
-    testq %rax, %rax
-    jz .Letcc_return
+    gas_test_jz q, %rax, .Letcc_return
     movq %rax, %r14
     movq %rdx, 528(%rsp)
     movq %rcx, %rdi
@@ -484,8 +468,7 @@ et_compile_clause:
     jnz .Letcc_copy
     movq %rsp, %rdi
     call ouro_mind_should_read
-    testq %rax, %rax
-    jz .Letcc_return
+    gas_test_jz q, %rax, .Letcc_return
     movq %rax, %rcx
     movq %r13, %rdi
     movq %r14, %rsi
@@ -505,12 +488,10 @@ et_compile_plan:
     subq $512, %rsp
     gas_save_args r12, r13, r14
     call et_first_path
-    testq %rax, %rax
-    jz .Letcp_none
+    gas_test_jz q, %rax, .Letcp_none
     movq %rcx, %rdi
     call et_then
-    testq %rax, %rax
-    jz .Letcp_none
+    gas_test_jz q, %rax, .Letcp_none
     movq %rdx, %r15
     subq %r12, %rax
     cmpq $511, %rax
@@ -523,14 +504,12 @@ et_compile_plan:
     movq %rsp, %rdi
     movq %r13, %rsi
     call et_compile_clause
-    testq %rax, %rax
-    jz .Letcp_none
+    gas_test_jz q, %rax, .Letcp_none
     movq %rax, %rbx
     movq %r15, %rdi
     movq %r14, %rsi
     call et_compile_clause
-    testq %rax, %rax
-    jz .Letcp_none
+    gas_test_jz q, %rax, .Letcp_none
     movq %rax, %rdx
     movq %rbx, %rax
     jmp .Letcp_return
@@ -552,8 +531,7 @@ et_match_call_args:
     movq %rcx, %rsi
     leaq et_arguments(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letma_no
+    gas_test_jz q, %rax, .Letma_no
     cmpb $'"', (%rax)
     jne .Letma_no
     movq %rax, %rdi
@@ -588,14 +566,12 @@ ouro_external_followup_args:
     movq %rcx, %r14
     movq %r8, %r15
     call et_find_path
-    testq %rax, %rax
-    jz .Letf_no
+    gas_test_jz q, %rax, .Letf_no
     movq %rax, 1040(%rsp)
     movq %rdx, 1048(%rsp)
     movq %rcx, %rdi
     call et_then
-    testq %rax, %rax
-    jz .Letf_no
+    gas_test_jz q, %rax, .Letf_no
     movq %rdx, %rbx
     cmpb $0, (%rbx)
     je .Letf_no
@@ -610,8 +586,7 @@ ouro_external_followup_args:
     movq %r13, %rdx
     movq %r14, %rcx
     call et_match_call_args
-    testq %rax, %rax
-    jz .Letf_no
+    gas_test_jz q, %rax, .Letf_no
 
     # Synthesize a quoted relative path and run it through the same validator.
     # A listing must contain exactly one basename. Newlines and slashes fail.
@@ -633,8 +608,7 @@ ouro_external_followup_args:
     cmpq %rcx, %rdi
     ja .Letf_no
     lodsb
-    testb %al, %al
-    jz .Letf_name_end
+    gas_test_jz b, %al, .Letf_name_end
     cmpb $'/', %al
     je .Letf_no
     cmpb $96, %al
@@ -649,8 +623,7 @@ ouro_external_followup_args:
     movw $96, (%rdi)
     movq %rsp, %rdi
     call et_find_path
-    testq %rax, %rax
-    jz .Letf_no
+    gas_test_jz q, %rax, .Letf_no
     movq %rax, %r13
     movq %rdx, %r14
 
@@ -666,8 +639,7 @@ ouro_external_followup_args:
     jnz .Letf_prompt
     leaq 512(%rsp), %rdi
     call ouro_mind_should_read
-    testq %rax, %rax
-    jz .Letf_no
+    gas_test_jz q, %rax, .Letf_no
     cmpq $2, %rax
     ja .Letf_no
     movq %r15, %rdi
@@ -699,8 +671,7 @@ ouro_external_plan_exchange:
     movq %rsp, %rsi
     leaq 256(%rsp), %rdx
     call et_compile_plan
-    testq %rax, %rax
-    jz .Letpe_unrelated
+    gas_test_jz q, %rax, .Letpe_unrelated
     movq %rax, 1600(%rsp)
     movq %rdx, 1608(%rsp)
     movq %r12, %rdi
@@ -708,8 +679,7 @@ ouro_external_plan_exchange:
     leaq 1536(%rsp), %rdx
     call et_plan_turn_items
     movq %rax, %rbx
-    testq %rax, %rax
-    jz .Letpe_first
+    gas_test_jz q, %rax, .Letpe_first
     cmpq $2, %rax
     je .Letpe_primary_pair
     cmpq $4, %rax
@@ -720,8 +690,7 @@ ouro_external_plan_exchange:
     movq 1536(%rsp), %rdx
     movq 1544(%rsp), %rcx
     call et_match_call_args
-    testq %rax, %rax
-    jz .Letpe_invalid
+    gas_test_jz q, %rax, .Letpe_invalid
     movq 1536(%rsp), %rdi
     movq 1544(%rsp), %rsi
     movq 1552(%rsp), %rdx
@@ -732,8 +701,7 @@ ouro_external_plan_exchange:
     testq %rax, %rax
     js .Letpe_invalid
     movq %rax, 1616(%rsp)
-    testq %r8, %r8
-    jz .Letpe_primary_fault
+    gas_test_jz q, %r8, .Letpe_primary_fault
     cmpq $2, %rbx
     je .Letpe_second
     leaq 256(%rsp), %rdi
@@ -741,8 +709,7 @@ ouro_external_plan_exchange:
     movq 1568(%rsp), %rdx
     movq 1576(%rsp), %rcx
     call et_match_call_args
-    testq %rax, %rax
-    jz .Letpe_invalid
+    gas_test_jz q, %rax, .Letpe_invalid
     movq 1568(%rsp), %rdi
     movq 1576(%rsp), %rsi
     movq 1584(%rsp), %rdx
@@ -762,8 +729,7 @@ ouro_external_plan_exchange:
 .Letpe_check_ids:
     leaq 1536(%rsp), %rdi
     call et_plan_distinct_ids
-    testq %rax, %rax
-    jz .Letpe_invalid
+    gas_test_jz q, %rax, .Letpe_invalid
 .Letpe_join:
     movq 1624(%rsp), %rax
     leaq 3(%rax,%r13), %rax
@@ -788,8 +754,7 @@ ouro_external_plan_exchange:
     movq %r12, %rdi
     movq %r13, %rsi
     call et_has_exec
-    testq %rax, %rax
-    jz .Letpe_unrelated
+    gas_test_jz q, %rax, .Letpe_unrelated
     movq %rsp, %rsi
     movq 1600(%rsp), %rax
     jmp .Letpe_tool
@@ -797,8 +762,7 @@ ouro_external_plan_exchange:
     movq %r12, %rdi
     movq %r13, %rsi
     call et_has_exec
-    testq %rax, %rax
-    jz .Letpe_single_result
+    gas_test_jz q, %rax, .Letpe_single_result
     leaq 256(%rsp), %rsi
     movq 1608(%rsp), %rax
 .Letpe_tool:
@@ -838,8 +802,7 @@ et_plan_turn_items:
     movq %rdx, %r13
     leaq et_input(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letpti_invalid
+    gas_test_jz q, %rax, .Letpti_invalid
     cmpb $'"', (%rax)
     je .Letpti_direct
     cmpb $'[', (%rax)
@@ -849,8 +812,7 @@ et_plan_turn_items:
 .Letpti_item:
     movq %r12, %rsi
     call et_next_item
-    testq %rax, %rax
-    jz .Letpti_invalid
+    gas_test_jz q, %rax, .Letpti_invalid
     movq %rax, %r14
     movq %rdx, %r15
     movq %rcx, (%rsp)
@@ -862,8 +824,7 @@ et_plan_turn_items:
     movq %r15, %rdx
     leaq et_user(%rip), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Letpti_record
+    gas_test_jz q, %rax, .Letpti_record
     xorl %ebx, %ebx
     jmp .Letpti_next
 .Letpti_record:
@@ -937,8 +898,7 @@ et_decode_call_id:
     movq %rdx, %r13
     leaq et_call_id(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letdci_missing
+    gas_test_jz q, %rax, .Letdci_missing
     movq %rax, %rdi
     movq %r12, %rsi
     movq %r13, %rdx
@@ -1013,8 +973,7 @@ et_select_result:
     movq %rsi, %r12
     leaq et_input(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     cmpb $'[', (%rax)
     jne .Letr_none
     movq $0, 16(%rsp)           # most recent item, with prior item at 0/8
@@ -1023,8 +982,7 @@ et_select_result:
 .Letr_next:
     movq %r12, %rsi
     call et_next_item
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq 16(%rsp), %r8
     movq 24(%rsp), %r9
     movq %r8, 0(%rsp)
@@ -1052,8 +1010,7 @@ et_select_result:
     leaq et_custom_result(%rip), %rsi
 .Letr_match_result:
     call et_string_is
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq $1, 40(%rsp)
 
     movq 0(%rsp), %rdi
@@ -1068,8 +1025,7 @@ et_select_result:
     leaq et_custom_call(%rip), %rsi
 .Letr_match_call:
     call et_string_is
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq 0(%rsp), %rdi
     movq 8(%rsp), %rsi
     leaq et_name(%rip), %rdx
@@ -1087,31 +1043,27 @@ et_select_result:
     leaq et_apply(%rip), %rsi
 .Letr_match_name:
     call et_string_is
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
 
     movq 0(%rsp), %rdi
     movq 8(%rsp), %rsi
     leaq et_call_id(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     cmpb $'"', (%rax)
     jne .Letr_none
     movq %rax, %r15
     movq %rax, %rdi
     movq 8(%rsp), %rsi
     call openresponses_value_end
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     subq %r15, %rax
     movq %rax, 32(%rsp)
     movq 16(%rsp), %rdi
     movq 24(%rsp), %rsi
     leaq et_call_id(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq %rax, %rsi
     movq 32(%rsp), %rcx
     addq %rax, %rcx
@@ -1125,8 +1077,7 @@ et_select_result:
     movq 24(%rsp), %rsi
     leaq et_output(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq %rax, %rdi
     movq 24(%rsp), %rsi
     movq %r13, %rdx
@@ -1171,8 +1122,7 @@ et_select_result:
     movq 24(%rsp), %rdx
     leaq et_user(%rip), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Letr_maybe_result
+    gas_test_jz q, %rax, .Letr_maybe_result
     cmpq $0, 56(%rsp)
     je .Letr_prior_last
     movq $0, 80(%rsp)          # receipts from turns before this user item are older
@@ -1188,8 +1138,7 @@ et_select_result:
     movq 24(%rsp), %rdx
     leaq et_result(%rip), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Letr_prior_advance
+    gas_test_jz q, %rax, .Letr_prior_advance
     movq 0(%rsp), %rax
     movq %rax, 64(%rsp)
     movq 8(%rsp), %rax
@@ -1203,8 +1152,7 @@ et_select_result:
     jmp .Letr_next
 .Letr_prior_last:
     movq 80(%rsp), %rax
-    testq %rax, %rax
-    jz .Letr_none
+    gas_test_jz q, %rax, .Letr_none
     movq %rax, 16(%rsp)
     movq 88(%rsp), %rax
     movq %rax, 24(%rsp)
@@ -1304,8 +1252,7 @@ et_header_matches:
     movq %r10, %rax
 .Lethm_byte:
     movzbl (%r11), %ecx
-    testl %ecx, %ecx
-    jz .Lethm_done
+    gas_test_jz l, %ecx, .Lethm_done
     cmpq %r9, %rax
     jae .Lethm_no
     cmpb (%rax), %cl
@@ -1331,16 +1278,14 @@ ouro_dialogue_prompt:
     movq %r12, %rsi
     leaq et_input(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letd_none
+    gas_test_jz q, %rax, .Letd_none
     cmpb $'[', (%rax)
     jne .Letd_none
     leaq 1(%rax), %rdi
 .Letd_next:
     movq %r12, %rsi
     call et_next_item
-    testq %rax, %rax
-    jz .Letd_none
+    gas_test_jz q, %rax, .Letd_none
     movq %rax, 0(%rsp)
     movq %rdx, 8(%rsp)
     movq %rcx, 16(%rsp)
@@ -1353,8 +1298,7 @@ ouro_dialogue_prompt:
     movq 8(%rsp), %rdx
     leaq et_user(%rip), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Letd_assistant
+    gas_test_jz q, %rax, .Letd_assistant
     cmpq $0, 16(%rsp)
     je .Letd_finish
     movl $'u', 32(%rsp)
@@ -1365,8 +1309,7 @@ ouro_dialogue_prompt:
     movq 8(%rsp), %rdx
     leaq et_assistant(%rip), %rsi
     call et_string_is
-    testq %rax, %rax
-    jz .Letd_advance
+    gas_test_jz q, %rax, .Letd_advance
     movl $'a', 32(%rsp)
     leaq et_output_text(%rip), %rax
 .Letd_text:
@@ -1375,8 +1318,7 @@ ouro_dialogue_prompt:
     movq 8(%rsp), %rsi
     leaq et_content(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letd_advance
+    gas_test_jz q, %rax, .Letd_advance
     cmpb $'"', (%rax)
     je .Letd_decode
     cmpb $'[', (%rax)
@@ -1385,8 +1327,7 @@ ouro_dialogue_prompt:
     movq 8(%rsp), %rsi
     movq 24(%rsp), %rdx
     call et_dialogue_part
-    testq %rax, %rax
-    jz .Letd_advance
+    gas_test_jz q, %rax, .Letd_advance
 .Letd_decode:
     movq %rax, %rdi
     movq 8(%rsp), %rsi
@@ -1453,8 +1394,7 @@ ouro_dialogue_prompt:
     xorl %eax, %eax
     jmp .Letd_return
 .Letd_finish:
-    testq %r15, %r15
-    jz .Letd_none
+    gas_test_jz q, %r15, .Letd_none
     leaq (%r14,%r15), %rdi
     movw $0x3a75, (%rdi)      # "u:"
     movb $32, 2(%rdi)
@@ -1462,8 +1402,7 @@ ouro_dialogue_prompt:
     movq %r13, %rsi
 .Letd_current:
     lodsb
-    testb %al, %al
-    jz .Letd_current_done
+    gas_test_jz b, %al, .Letd_current_done
     cmpb $13, %al
     je .Letd_current_space
     cmpb $10, %al
@@ -1542,8 +1481,7 @@ et_dialogue_part:
 .Letp_next:
     movq %r12, %rsi
     call et_next_item
-    testq %rax, %rax
-    jz .Letp_return
+    gas_test_jz q, %rax, .Letp_return
     movq %rcx, (%rsp)
     movq %rax, %r14
     movq %rdx, %r15
@@ -1555,14 +1493,12 @@ et_dialogue_part:
     movq %r13, %rsi
     movq %r15, %rdx
     call et_string_is
-    testq %rax, %rax
-    jz .Letp_advance
+    gas_test_jz q, %rax, .Letp_advance
     movq %r14, %rdi
     movq %r15, %rsi
     leaq et_text(%rip), %rdx
     call openresponses_find_field
-    testq %rax, %rax
-    jz .Letp_advance
+    gas_test_jz q, %rax, .Letp_advance
     cmpb $'"', (%rax)
     je .Letp_return
 .Letp_advance:
