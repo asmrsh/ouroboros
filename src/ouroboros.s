@@ -1,6 +1,7 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "gas-macros/text.inc"
 .include "hotplug/hotplug.inc"
 .include "jit/jit.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -63,8 +64,7 @@
 .equ NN_OUT,            16
 
 .section .rodata
-ou_ver:        .ascii "ouroboros 0.4.0 (x86_64-linux-gas, learnable speech+tool mind, self-modifying arch+graph+basis, OpenResponses)\n"
-.equ ou_ver_len, . - ou_ver
+gas_ascii_len ou_ver, "ouroboros 0.4.0 (x86_64-linux-gas, learnable speech+tool mind, self-modifying arch+graph+basis, OpenResponses)\n"
 ou_help:
     .ascii "Usage: ouroboros [--gens N] [--seed S] [--state FILE] [--mind-weights FILE] [--save-every-s SEC] [--serve PORT] [--version] [--help]\n"
     .ascii "  Pure x86_64 assembly learnable speech+tool agent & self-modifying adversarial RL.\n"
@@ -111,8 +111,7 @@ ou_f_state:    .asciz "--state"
 ou_f_mind_weights: .asciz "--mind-weights"
 ou_mind_weights_error: .asciz "Expected a valid OULM file for --mind-weights.\n"
 ou_f_language: .asciz "--language-weights"
-ou_language_error: .ascii "Expected a valid language weights file and at least one prefix.\n"
-.equ ou_language_error_len, . - ou_language_error
+gas_ascii_len ou_language_error, "Expected a valid language weights file and at least one prefix.\n"
 ou_language_eol: .asciz "\n"
 ou_f_save_s:   .asciz "--save-every-s"
 ou_f_serve:    .asciz "--serve"
@@ -142,12 +141,9 @@ ou_f_infill: .asciz "--infill"
 ou_f_infill_candidates: .asciz "--infill-candidates"
 ou_f_infill_guard: .asciz "--infill-guard"
 ou_infill_guard_error: .asciz "--infill-guard requires code-byte serving with --serve-only and a valid infill TSV of up to 64 rows with at least one baseline-correct span.\n"
-ou_infill_candidate_error: .ascii "--infill-candidates requires --infill and a count from 1 to 16.\n"
-.equ ou_infill_candidate_error_len, . - ou_infill_candidate_error
-ou_infill_error: .ascii "Code infill requires a code-byte build, a matching checkpoint, and a bounded prefix and suffix.\n"
-.equ ou_infill_error_len, . - ou_infill_error
-ou_infill_failed: .ascii "The model did not finish a source span within its output limit.\n"
-.equ ou_infill_failed_len, . - ou_infill_failed
+gas_ascii_len ou_infill_candidate_error, "--infill-candidates requires --infill and a count from 1 to 16.\n"
+gas_ascii_len ou_infill_error, "Code infill requires a code-byte build, a matching checkpoint, and a bounded prefix and suffix.\n"
+gas_ascii_len ou_infill_failed, "The model did not finish a source span within its output limit.\n"
 ou_f_keep_prompt: .asciz "--keep-prompt"
 ou_f_pool_prompt: .asciz "--pool-prompt"
 ou_f_dialogue_head: .asciz "--separate-dialogue-head"
@@ -168,8 +164,7 @@ ou_reply_search_error: .asciz "Reply search takes a positive trial count and use
 ou_text_slash: .asciz "/"
 ou_text_error: .asciz "Text mode requires a valid corpus and runs separately from serving. Dialogue TSV requires one tab and a nonempty target per record. Core training supports ReLU with Vanilla and Residual recurrence.\n"
 
-ou_banner:     .ascii "=== ouroboros v0.4.0 | pure x86_64 learnable speech+tool agent + self-modifying arch (CPU) ===\n"
-.equ ou_banner_len, . - ou_banner
+gas_ascii_len ou_banner, "=== ouroboros v0.4.0 | pure x86_64 learnable speech+tool agent + self-modifying arch (CPU) ===\n"
 ou_mind_lbl_init:    .asciz "init"
 ou_mind_lbl_trained: .asciz "trained"
 ou_mind_arch_1:      .asciz "  [mind] ARCH_HOTPLUG #"

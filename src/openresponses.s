@@ -1,6 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "gas-macros/text.inc"
 .include "include/openresponses/include/openresponses/openresponses.inc"
 .include "include/ouroboros/mind-state.inc"
 .weak ouro_transformer_reply, ouro_transformer_can_call, ouro_transformer_tool_args
@@ -37,18 +38,12 @@ or_read_timeout: .quad 2, 0
 or_content_length: .asciz "content-length:"
 or_stream_key: .asciz "stream"
 or_limit_key: .asciz "max_output_tokens"
-or_external_name: .ascii "exec_command"
-.equ or_external_name_len, . - or_external_name
-or_patch_name: .ascii "apply_patch"
-.equ or_patch_name_len, . - or_patch_name
-or_failed_retry: .ascii "The same terminal command failed twice. Check the command or try a different approach."
-.equ or_failed_retry_len, . - or_failed_retry
-or_malformed_tool: .ascii "The model generated an invalid terminal tool call. No command was executed for this call."
-.equ or_malformed_tool_len, . - or_malformed_tool
-or_verify_name: .ascii "verify_infill"
-.equ or_verify_name_len, . - or_verify_name
-or_apply_name: .ascii "verify_apply_infill"
-.equ or_apply_name_len, . - or_apply_name
+gas_ascii_len or_external_name, "exec_command"
+gas_ascii_len or_patch_name, "apply_patch"
+gas_ascii_len or_failed_retry, "The same terminal command failed twice. Check the command or try a different approach."
+gas_ascii_len or_malformed_tool, "The model generated an invalid terminal tool call. No command was executed for this call."
+gas_ascii_len or_verify_name, "verify_infill"
+gas_ascii_len or_apply_name, "verify_apply_infill"
 or_external_teach: .asciz "external "
 
 or_hdr_json:
@@ -63,26 +58,13 @@ or_hdr_opt:
     .ascii "Connection: close\r\n\r\n"
 .equ or_hdr_opt_len, . - or_hdr_opt
 
-or_hdr_sse:
-    .ascii "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
-.equ or_hdr_sse_len, . - or_hdr_sse
-or_sse_item:
-    .ascii "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":0,\"output_index\":0,\"item\":"
-.equ or_sse_item_len, . - or_sse_item
-or_sse_text_item:
-    .ascii "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":3,\"output_index\":0,\"item\":"
-.equ or_sse_text_item_len, . - or_sse_text_item
-or_sse_completed:
-    .ascii "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":"
-.equ or_sse_completed_len, . - or_sse_completed
-or_sse_text_completed:
-    .ascii "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":"
-.equ or_sse_text_completed_len, . - or_sse_text_completed
-or_sse_text_incomplete:
-    .ascii "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"sequence_number\":4,\"response\":"
-.equ or_sse_text_incomplete_len, . - or_sse_text_incomplete
-or_sse_end: .ascii "}\n\n"
-.equ or_sse_end_len, . - or_sse_end
+gas_ascii_len or_hdr_sse, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+gas_ascii_len or_sse_item, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":0,\"output_index\":0,\"item\":"
+gas_ascii_len or_sse_text_item, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":3,\"output_index\":0,\"item\":"
+gas_ascii_len or_sse_completed, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":"
+gas_ascii_len or_sse_text_completed, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":"
+gas_ascii_len or_sse_text_incomplete, "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"sequence_number\":4,\"response\":"
+gas_ascii_len or_sse_end, "}\n\n"
 
 or_resp_404:
     .ascii "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n"
@@ -116,8 +98,7 @@ or_models_max_context: .asciz ",\"max_context_window\":"
 or_models_patch_type: .asciz ",\"apply_patch_tool_type\":\"freeform\""
 or_models_end: .asciz ",\"experimental_supported_tools\":[],\"input_modalities\":[\"text\"]}]}"
 
-or_model:       .ascii "ouroboros-0.4.0"
-.equ or_model_len, . - or_model
+gas_ascii_len or_model, "ouroboros-0.4.0"
 or_txt_taught:  .asciz "Learned online via gradient update."
 or_txt_stop:    .asciz "Graceful shutdown scheduled: atomic checkpoint will flush before exit."
 
