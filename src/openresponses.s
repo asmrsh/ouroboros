@@ -1,6 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "asmr-reuse/gas-macros/gas_ascii_len.inc"
@@ -165,9 +166,7 @@ or_app_u64:
 # or_send_all(rdi=socket, rsi=buf, rdx=len)
 or_send_all:
     gas_push r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
 .Lowa_l:
     testq %r14, %r14
     jle   .Lowa_d

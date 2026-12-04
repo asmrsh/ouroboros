@@ -1,4 +1,5 @@
 # Streaming character pretraining for the native recurrent model.
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -629,8 +630,7 @@ text_infill_append:
 ouro_reply_search:
     gas_push rbx, r12, r13, r14, r15
     subq  $48, %rsp
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     movq  $0, 32(%rsp)           # Number of accepted mutations
     movl  $TEXT_REPLY_EVAL, %esi
     movl  $1, %edx
@@ -743,8 +743,7 @@ ouro_reply_arch_search:
     ja    .Lras_bad_mode
     gas_push rbx, r12, r13, r14, r15
     subq  $96, %rsp
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     xorl  %r14d, %r14d
     movl  %edx, 80(%rsp)         # shared training mode
     testq %rcx, %rcx
@@ -1123,8 +1122,7 @@ ouro_text_feed:
 text_predict:
     gas_push r12, r13, r14, r15
     subq  $8, %rsp
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     movq  $MIND_RES_TOK, (%rsp)
     leaq  ouro_mind_w_lm(%rip), %r15
     testq %rdx, %rdx
@@ -1210,8 +1208,7 @@ ouro_infill_load_guard:
 ouro_infill_learn_verified:
     gas_push rbx, r12, r13, r14, r15
     subq  $32, %rsp
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     leaq  infill_replay(%rip), %rbx
     xorl  %r14d, %r14d
 .Lilv_known:
@@ -1589,8 +1586,7 @@ text_softmax_readout:
 text_start_line:
     gas_push r12, r13
     subq  $8, %rsp
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     call  ouro_mind_reset_state
     movq  $0, text_depth(%rip)
     movq  $0, text_cursor(%rip)

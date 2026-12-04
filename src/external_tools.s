@@ -1,4 +1,5 @@
 # Native read-only external tool path. Codex owns command execution.
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -440,9 +441,7 @@ et_then:
 
 # rdi=dst, rsi=validated path, rdx=path bytes, rcx=action index.
 et_format_args:
-    movq %rdi, %r8
-    movq %rsi, %r9
-    movq %rdx, %r10
+    gas_save_args r8, r9, r10
     decq %rcx
     shlq $4, %rcx
     leaq et_args_actions(%rip), %rax
@@ -463,8 +462,7 @@ et_format_args:
 et_compile_clause:
     gas_push r12, r13, r14
     subq $544, %rsp
-    movq %rdi, %r12
-    movq %rsi, %r13
+    gas_save_args r12, r13
     call et_find_path
     testq %rax, %rax
     jz .Letcc_return
@@ -505,9 +503,7 @@ et_compile_clause:
 et_compile_plan:
     gas_push rbx, r12, r13, r14, r15
     subq $512, %rsp
-    movq %rdi, %r12
-    movq %rsi, %r13
-    movq %rdx, %r14
+    gas_save_args r12, r13, r14
     call et_first_path
     testq %rax, %rax
     jz .Letcp_none
@@ -550,8 +546,7 @@ et_compile_plan:
 et_match_call_args:
     gas_push r12, r13, r14
     subq $256, %rsp
-    movq %rdi, %r12
-    movq %rsi, %r13
+    gas_save_args r12, r13
     movq %rcx, %r14
     movq %rdx, %rdi
     movq %rcx, %rsi

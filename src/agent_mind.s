@@ -30,6 +30,8 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -1432,8 +1434,9 @@ ouro_mind_reset_state:
 ouro_mind_encode_prompt:
     gas_push r12, r13, r14, r15
     subq  $8, %rsp
-    movq  %rdi, %r12            # cstr
-    movq  %rsi, %r13            # Encoder transition mode
+    # %r12 = cstr
+    # %r13 = Encoder transition mode
+    gas_save_args r12, r13
     xorl  %r14d, %r14d
     xorl  %r15d, %r15d
     # Keep the recurrent state at the start of the last serialized user turn.
@@ -1575,8 +1578,7 @@ ouro_mind_predict_text:
 # Append u64 decimal to rdi -> returns updated rdi in rax
 ouro_mind_app_u64:
     gas_push rbx
-    movq  %rdi, %r8
-    movq  %rsi, %rax
+    gas_save_args r8, rax
     testq %rax, %rax
     jnz   .Lmau_c
     movb  $'0', (%r8)
@@ -1938,8 +1940,7 @@ mind_utf8_append:
 ouro_utf8_text_prefix:
     subq  $8, %rsp
     movl  $0, (%rsp)
-    movq  %rdi, %r8
-    movq  %rsi, %r9
+    gas_save_args r8, r9
     xorl  %edx, %edx
 .Lmup_byte:
     cmpq  %r9, %rdx
@@ -2513,8 +2514,7 @@ ouro_mind_learn_pair:
 .globl ouro_mind_update_readout_at
 ouro_mind_update_readout_at:
     gas_push r14, r15
-    movq  %rdi, %r14
-    movq  %rsi, %r15
+    gas_save_args r14, r15
     # Exact Perceptron / Online SGD update on W_lm & b_lm:
     #   W_lm[j, y]     += h[j] >> 4   (clamped [-512, 512])
     #   W_lm[j, y_hat] -= h[j] >> 4
@@ -2939,8 +2939,7 @@ ouro_mind_propose_arch:
 ouro_evolve_mind_arch:
     gas_push r12, r13
     subq  $24, %rsp             # [0]=best candidate, [8]=baseline score, [16]=active genome
-    leaq  ouro_mind_arch_genome(%rip), %rdi
-    call  ouro_mind_eval_arch
+    gas_call_addr ouro_mind_arch_genome, ouro_mind_eval_arch
     movq  %rax, 8(%rsp)
     movq  %rax, %r12
     movq  ouro_mind_arch_genome(%rip), %rax
@@ -2956,8 +2955,7 @@ ouro_evolve_mind_arch:
     cmpq  16(%rsp), %rax
     je    .Lema_nx
     movq  %rax, ou_mind_arch_cand(%rip)
-    leaq  ou_mind_arch_cand(%rip), %rdi
-    call  ouro_mind_eval_arch
+    gas_call_addr ou_mind_arch_cand, ouro_mind_eval_arch
     cmpq  %r12, %rax
     jle   .Lema_nx
     movq  %rax, %r12
@@ -2994,8 +2992,7 @@ ouro_evolve_mind_arch:
 ouro_mind_cleanup:
     cmpq  $0, ou_mind_hook_active(%rip)
     je    .Lmc_f1
-    leaq  ou_mind_hook_slot(%rip), %rdi
-    call  hotplug_restore
+    gas_call_addr ou_mind_hook_slot, hotplug_restore
     movq  $0, ou_mind_hook_active(%rip)
 .Lmc_f1:
     movq  ou_mind_jit_active(%rip), %rdi
@@ -3036,16 +3033,13 @@ ouro_mind_print_demo:
     gas_push r12, r13
     movq  %rdi, %r12            # label
 
-    leaq  md_p1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p1, ouro_print
     movq  %r12, %rdi
     call  ouro_print
-    leaq  md_p2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p2, ouro_print
     movq  ouro_mind_accuracy(%rip), %rdi
     call  ouro_print_u64
-    leaq  md_p3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p3, ouro_print
 
     # Print act name (8 chars)
     leaq  ouro_mind_arch_genome(%rip), %rax
@@ -3057,8 +3051,7 @@ ouro_mind_print_demo:
     movq  $8, %rdx
     call  ouro_write
 
-    leaq  md_p4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p4, ouro_print
 
     # Print rec name (8 chars)
     leaq  ouro_mind_arch_genome(%rip), %rax
@@ -3070,12 +3063,10 @@ ouro_mind_print_demo:
     movq  $8, %rdx
     call  ouro_write
 
-    leaq  md_p5(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p5, ouro_print
     movq  ouro_mind_arch_rewrites(%rip), %rdi
     call  ouro_print_u64
-    leaq  md_p6(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_p6, ouro_print
 
     # Run 4 representative live probes: "hi", "add 7 5", "eval 42", "status"
     xorq  %r13, %r13
@@ -3108,14 +3099,12 @@ ouro_mind_print_demo:
 
     movq  %r12, %rdi
     call  ouro_print
-    leaq  md_arr(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_arr, ouro_print
 
     movq  ouro_mind_last_tool_id(%rip), %rax
     testq %rax, %rax
     jl    .Lmpd_sp
-    leaq  md_tl1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_tl1, ouro_print
     movq  ouro_mind_last_tool_id(%rip), %rax
     imulq $10, %rax
     leaq  ouro_tool_names(%rip), %rsi
@@ -3123,22 +3112,17 @@ ouro_mind_print_demo:
     movq  $1, %rdi
     movq  $10, %rdx
     call  ouro_write
-    leaq  md_tl2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_tl2, ouro_print
 
 .Lmpd_sp:
-    leaq  md_q1(%rip), %rdi
-    call  ouro_print
-    leaq  ouro_mind_reply_buf(%rip), %rdi
-    call  ouro_print
-    leaq  md_q2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_q1, ouro_print
+    gas_call_addr ouro_mind_reply_buf, ouro_print
+    gas_call_addr md_q2, ouro_print
     incq  %r13
     jmp   .Lmpd_l
 
 .Lmpd_done:
-    leaq  md_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr md_nl, ouro_print
     gas_pop r13, r12
     ret
 
@@ -3271,8 +3255,7 @@ ouro_quine_align_step:
 
 .Loqa_recompile:
     # Recompile the model's decompiled ASM source back into x86_64 machine code!
-    leaq  ou_quine_pred_gen(%rip), %rdi
-    call  ouro_jit_compile
+    gas_call_addr ou_quine_pred_gen, ouro_jit_compile
     testq %rax, %rax
     jz    .Loqa_done
     movq  %rax, 16(%rsp)        # re_jit
@@ -3348,16 +3331,13 @@ ouro_quine_align_step:
     testq %rdx, %rdx
     jnz   .Loqa_done
 .Loqa_log:
-    leaq  oq_msg1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr oq_msg1, ouro_print
     movq  8(%rsp), %rdi
     call  ouro_print_u64
-    leaq  oq_msg2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr oq_msg2, ouro_print
     movq  ouro_quine_exact_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  oq_msg3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr oq_msg3, ouro_print
 
 .Loqa_done:
     addq  $40, %rsp

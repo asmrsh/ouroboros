@@ -1,3 +1,4 @@
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -69,8 +70,7 @@ ouro_infill_request:
     jz .Lir_error
     gas_push rbx, r12, r13, r14, r15
     subq $64, %rsp
-    movq %rdi, %r12
-    movq %rsi, %r13
+    gas_save_args r12, r13
     leaq (%rdx,%r11), %r14
     movq %rcx, %r15
     movq %r8, %rbx
@@ -405,11 +405,7 @@ infill_span_length:
 # rdi=destination, rsi=fragment, rdx=optional path, rcx=prefix, r8=suffix.
 infill_fragment_args:
     gas_push rbx, r12, r13, r14, r15
-    movq %rdi, %rbx
-    movq %rsi, %r12
-    movq %rdx, %r13
-    movq %rcx, %r14
-    movq %r8, %r15
+    gas_save_args rbx, r12, r13, r14, r15
     leaq infill_args_open(%rip), %rsi
     movl $INFILL_ARGS_OPEN_BYTES, %ecx
     rep movsb

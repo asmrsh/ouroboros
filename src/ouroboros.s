@@ -1,6 +1,8 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "asmr-reuse/gas-macros/gas_ascii_len.inc"
@@ -1006,9 +1008,8 @@ ouro_genome_depth:
 # Mutates 1..n_muts instruction slots (rdx=1 uses Neural Policy Network; rdx=0 uniform exploration)
 ouro_mutate_genome:
     gas_push r12, r13, r14, r15
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r15            # use_nn flag
+    # %r15 = use_nn flag
+    gas_save_args r12, r13, r15
 .Lomg_l:
     testq %r13, %r13
     jz    .Lomg_d
@@ -1235,8 +1236,9 @@ ouro_vm_exec:
 # =============================================================================
 ouro_eval_loss:
     gas_push r12, r13, r14, r15
-    movq  %rdi, %r12            # genome
-    movq  %rsi, %r13            # targets
+    # %r12 = genome
+    # %r13 = targets
+    gas_save_args r12, r13
     xorq  %r14, %r14            # k = 0
     xorq  %r15, %r15            # total_loss
     incq  ou_total_evals(%rip)
@@ -1262,8 +1264,7 @@ ouro_eval_loss:
 # =============================================================================
 ouro_compute_targets:
     gas_push r12, r13, r14, r15
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     xorq  %r14, %r14
     movabsq $0xcbf29ce484222325, %r15
 .Loct_l:
@@ -1322,10 +1323,7 @@ ouro_reg_enc:
 # Emits: 48 <opcode> <ModRM: 11 | src<<3 | dst>
 ouro_emit_rr:
     gas_push r12, r13, r14, r15
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
-    movq  %rcx, %r15
+    gas_save_args r12, r13, r14, r15
 
     ouro_emit_u8s %r12, 0x48
     movq  %r12, %rdi
@@ -1668,8 +1666,7 @@ ouro_propose:
     shlq  $5, %rdx
     leaq  ou_archive_gens(%rip), %rsi
     addq  %rdx, %rsi
-    leaq  ou_prop_cand(%rip), %rdi
-    call  ouro_copy_genome
+    gas_call_addr ou_prop_cand, ouro_copy_genome
     jmp   .Lopr_mut
 
 .Lopr_seed_cur:
@@ -1779,8 +1776,7 @@ ouro_solve:
     subq  $16, %rsp
 
     # Run LIVE self-modified Neural Computational Graph (`ouro_active_policy` in .text)!
-    leaq  ou_prop_targets(%rip), %rdi
-    call  ouro_nn_extract_features
+    gas_call_addr ou_prop_targets, ouro_nn_extract_features
     call  ouro_active_policy
 
     leaq  ou_solv_best(%rip), %rdi
@@ -2003,8 +1999,9 @@ ouro_nn_run_compiled:
 .globl ouro_act_jit_compile
 ouro_act_jit_compile:
     gas_push r12, r13, r14
-    movq  %rdi, %r12            # act_kind
-    movq  %rsi, %r13            # basis_slot
+    # %r12 = act_kind
+    # %r13 = basis_slot
+    gas_save_args r12, r13
 
     movq  $4096, %rdi
     call  jit_create
@@ -2099,8 +2096,9 @@ ouro_act_jit_compile:
 # Compiles the computational graph configuration into native x86_64 machine code!
 ouro_policy_jit_compile:
     gas_push r12, r13, r14
-    movq  %rdi, %r12            # graph_genome
-    movq  %rsi, %r13            # act_fn_ptr
+    # %r12 = graph_genome
+    # %r13 = act_fn_ptr
+    gas_save_args r12, r13
 
     movq  $4096, %rdi
     call  jit_create
@@ -2187,12 +2185,10 @@ ouro_install_policy_graph:
     movq  %rdx, 16(%rsp)        # new_pol_fn
 
     # Restore previous policy hook if active
-    leaq  ou_policy_hook_slot(%rip), %rdi
-    call  hotplug_is_active
+    gas_call_addr ou_policy_hook_slot, hotplug_is_active
     testq %rax, %rax
     jz    .Loipg_free_old
-    leaq  ou_policy_hook_slot(%rip), %rdi
-    call  hotplug_restore
+    gas_call_addr ou_policy_hook_slot, hotplug_restore
 
 .Loipg_free_old:
     movq  ou_policy_jit(%rip), %rdi
@@ -2278,8 +2274,7 @@ ouro_eval_graph_score:
     leaq  ou_cand_targets(%rip), %rsi
     call  ouro_compute_targets
 
-    leaq  ou_cand_targets(%rip), %rdi
-    call  ouro_nn_extract_features
+    gas_call_addr ou_cand_targets, ouro_nn_extract_features
 
     movq  8(%rsp), %rdi         # tmp_act_fn
     movzbl 1(%r12), %esi        # skip_kind
@@ -2342,8 +2337,7 @@ ouro_evolve_graph:
     cmpq  $2, ou_archive_cnt(%rip)
     jb    .Loeg_done
 
-    leaq  ou_graph_genome(%rip), %rdi
-    call  ouro_eval_graph_score
+    gas_call_addr ou_graph_genome, ouro_eval_graph_score
     movq  %rax, %rdi
     movzbl ou_graph_genome+1(%rip), %esi
     shlq  $3, %rsi              # skip topology MDL description cost (0..24B)
@@ -2411,8 +2405,7 @@ ouro_evolve_graph:
     movb  %dl, 3(%rdi)
 
 .Loeg_eval:
-    leaq  ou_graph_cand(%rip), %rdi
-    call  ouro_eval_graph_score
+    gas_call_addr ou_graph_cand, ouro_eval_graph_score
     movq  %rax, %rdi
     movzbl ou_graph_cand+1(%rip), %esi
     shlq  $3, %rsi              # skip topology MDL description cost (0..24B)
@@ -2441,24 +2434,20 @@ ouro_evolve_graph:
     movq  %rax, ou_graph_genome+8(%rip)
     movq  %r13, ou_graph_best_score(%rip)
 
-    leaq  ou_graph_genome(%rip), %rdi
-    call  ouro_install_policy_graph
+    gas_call_addr ou_graph_genome, ouro_install_policy_graph
     testq %rax, %rax
     jz    .Loeg_done
     movq  %rax, %rbx            # jit_bytes
     incq  ou_graph_rewrites(%rip)
 
     # Telemetry: [meta] GRAPH_HOTPLUG #N jit=XXB act=... skip=... shift=l1/l2 score=old->new
-    leaq  ou_meta_g1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g1, ouro_print
     movq  ou_graph_rewrites(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_meta_g2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g2, ouro_print
     movq  %rbx, %rdi
     call  ouro_print_u64
-    leaq  ou_meta_g3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g3, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 0(%rax), %eax
     shlq  $3, %rax
@@ -2467,8 +2456,7 @@ ouro_evolve_graph:
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
-    leaq  ou_meta_g4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g4, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 1(%rax), %eax
     shlq  $3, %rax
@@ -2477,26 +2465,21 @@ ouro_evolve_graph:
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
-    leaq  ou_meta_g5(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g5, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 2(%rax), %edi
     call  ouro_print_u64
-    leaq  ou_meta_g6(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g6, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 3(%rax), %edi
     call  ouro_print_u64
-    leaq  ou_meta_g7(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g7, ouro_print
     movq  %r12, %rdi
     call  ouro_print_u64
-    leaq  ou_meta_g8(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_meta_g8, ouro_print
     movq  %r13, %rdi
     call  ouro_print_u64
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_nl, ouro_print
 
 .Loeg_done:
     gas_pop r15, r14, r13, r12, rbx
@@ -2509,9 +2492,10 @@ ouro_evolve_graph:
 # =============================================================================
 ouro_basis_promote:
     gas_push r12, r13, r14
-    movq  %rdi, %r12            # genome
-    movq  %rsi, %r13            # fn_ptr
-    movq  %rdx, %r14            # depth
+    # %r12 = genome
+    # %r13 = fn_ptr
+    # %r14 = depth
+    gas_save_args r12, r13, r14
 
     movq  ou_basis_promotions(%rip), %rax
     andq  $3, %rax              # slot = promotions % 4
@@ -2534,22 +2518,18 @@ ouro_basis_promote:
     incq  ou_basis_cnt(%rip)
 
 .Lobp_log:
-    leaq  ou_basis_p1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_basis_p1, ouro_print
     movq  ou_basis_promotions(%rip), %rdi
     decq  %rdi
     andq  $3, %rdi
     call  ouro_print_u64
-    leaq  ou_basis_p2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_basis_p2, ouro_print
     movq  %r14, %rdi
     call  ouro_print_u64
-    leaq  ou_basis_p3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_basis_p3, ouro_print
     movq  ou_basis_promotions(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_basis_p4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_basis_p4, ouro_print
 
     gas_pop r14, r13, r12
     ret
@@ -2757,16 +2737,13 @@ ouro_state_save:
     js    .Loss_unlink_error
 
 .Loss_log:
-    leaq  ou_saved_1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_saved_1, ouro_print
     movq  %r14, %rdi
     call  ouro_print_u64
-    leaq  ou_saved_2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_saved_2, ouro_print
     movq  %r12, %rdi
     call  ouro_print
-    leaq  ou_saved_3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_saved_3, ouro_print
     jmp   .Loss_done
 
 .Loss_close_error:
@@ -2778,8 +2755,7 @@ ouro_state_save:
     movq  %r13, %rdi
     syscall
 .Loss_error:
-    leaq  ou_state_save_bad(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_state_save_bad, ouro_print
     movq  $-1, %rax
     jmp   .Loss_return
 
@@ -3015,8 +2991,7 @@ ouro_state_load:
     decq  ouro_mind_arch_rewrites(%rip)
 .Losl_policy:
     # Hotplug restored computational graph into `ouro_active_policy`
-    leaq  ou_graph_genome(%rip), %rdi
-    call  ouro_install_policy_graph
+    gas_call_addr ou_graph_genome, ouro_install_policy_graph
 
     # Hotplug last mastered concept into `ouro_active_solver` if archive non-empty
     movq  ou_archive_cnt(%rip), %rax
@@ -3034,24 +3009,19 @@ ouro_state_load:
 .Losl_log:
     cmpq  $0, ou_infill_prefix(%rip)
     jne   .Losl_loaded
-    leaq  ou_resumed_1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_resumed_1, ouro_print
     movq  %r12, %rdi
     call  ouro_print
-    leaq  ou_resumed_2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_resumed_2, ouro_print
     movq  ou_total_gens(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_resumed_3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_resumed_3, ouro_print
     movq  ou_archive_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_resumed_4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_resumed_4, ouro_print
     movq  ou_nn_updates(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_resumed_5(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_resumed_5, ouro_print
 
 .Losl_loaded:
     movq  $1, %rax
@@ -3092,12 +3062,10 @@ ouro_print_text_score:
     call  ouro_print
     movq  %r12, %rdi
     call  ouro_print_u64
-    leaq  ou_text_slash(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_text_slash, ouro_print
     movq  %r13, %rdi
     call  ouro_print_u64
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_nl, ouro_print
     addq  $8, %rsp
     gas_pop r13, r12
     ret
@@ -3436,8 +3404,7 @@ _start:
     call  ouro_mind_complete_language
     movq  %rax, %rdi
     call  ouro_print
-    leaq  ou_language_eol(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_language_eol, ouro_print
     incq  %rbx
     cmpq  %r12, %rbx
     jb    .Llanguage_prefix
@@ -3495,8 +3462,7 @@ _start:
 .Lrun_fresh:
     call  ouro_nn_init
     call  ouro_graph_init
-    leaq  ou_graph_genome(%rip), %rdi
-    call  ouro_install_policy_graph
+    gas_call_addr ou_graph_genome, ouro_install_policy_graph
 
 .Lrun_demo:
     movzbl ou_prompt_mode(%rip), %eax
@@ -3552,8 +3518,7 @@ _start:
     orq   ouro_text_softmax(%rip), %rax
     orq   ouro_text_code_records(%rip), %rax
     jne   .Ltext_error
-    leaq  ou_mind_lbl_init(%rip), %rdi
-    call  ouro_mind_print_demo
+    gas_call_addr ou_mind_lbl_init, ouro_mind_print_demo
 .Lrun_timer:
     # Start native pure-ASM non-blocking OpenResponses HTTP server if --serve PORT
     movq  ou_serve_port(%rip), %rdi
@@ -3686,24 +3651,19 @@ _start:
     movq  %rdx, %r14            # steps
 
     # Print generation telemetry
-    leaq  ou_gen_pre(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_pre, ouro_print
     movq  %r12, %rdi
     call  ouro_print_u64
-    leaq  ou_gen_mid1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_mid1, ouro_print
     movq  8(%rsp), %rdi         # zpd_score
     call  ouro_print_u64
-    leaq  ou_gen_mid2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_mid2, ouro_print
     movq  0(%rsp), %rdi         # sig
     call  ouro_print_hex8
-    leaq  ou_gen_mid3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_mid3, ouro_print
     movq  %r13, %rdi
     call  ouro_print_u64
-    leaq  ou_gen_mid4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_mid4, ouro_print
     movq  %r14, %rdi
     call  ouro_print_u64
 
@@ -3714,20 +3674,17 @@ _start:
     jnz   .Lgen_unsolved
 
     # 3. MASTERY! Compile Solver's winning genome to native x86_64 via `jit`
-    leaq  ou_solv_best(%rip), %rdi
-    call  ouro_jit_compile
+    gas_call_addr ou_solv_best, ouro_jit_compile
     testq %rax, %rax
     jz    .Lgen_unsolved
     pushq %rax                  # new jit_buf
     gas_push rdx  # new fn_ptr
 
     # 4. LIVE SELF-MODIFICATION via `hotplug_hook(ouro_active_solver, new_fn)`!
-    leaq  ou_hook_slot(%rip), %rdi
-    call  hotplug_is_active
+    gas_call_addr ou_hook_slot, hotplug_is_active
     testq %rax, %rax
     jz    .Lgen_do_hook
-    leaq  ou_hook_slot(%rip), %rdi
-    call  hotplug_restore
+    gas_call_addr ou_hook_slot, hotplug_restore
 
 .Lgen_do_hook:
     cmpq  $0, ou_cur_jit_owned(%rip)
@@ -3771,16 +3728,14 @@ _start:
     incq  ou_hotplug_cnt(%rip)
 
     # Online REINFORCE update of the Pure-ASM Neural Policy Network!
-    leaq  ou_solv_best(%rip), %rdi
-    call  ouro_nn_update
+    gas_call_addr ou_solv_best, ouro_nn_update
 
     # Self-Decompiling Quine Fixed-Point Alignment:
     # Read live hotplugged x86_64 binary -> learnable decompiler predicts ASM -> recompile -> byte-compare == self!
     call  ouro_quine_align_step
 
     # Compute hierarchical bootstrap depth of winning genome
-    leaq  ou_solv_best(%rip), %rdi
-    call  ouro_genome_depth
+    gas_call_addr ou_solv_best, ouro_genome_depth
     movq  %rax, %r13            # r13 = depth
     cmpq  ou_max_depth(%rip), %r13
     jbe   .Lgen_rec_arch
@@ -3815,31 +3770,24 @@ _start:
     incq  ou_archive_cnt(%rip)
 
 .Lgen_print_hp:
-    leaq  ou_gen_hp(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_hp, ouro_print
     movq  ou_hotplug_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_gen_jit(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_jit, ouro_print
     movq  ou_cur_jit(%rip), %rdi
     call  jit_pos
     movq  %rax, %rdi
     call  ouro_print_u64
-    leaq  ou_gen_dep(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_dep, ouro_print
     movq  %r13, %rdi
     call  ouro_print_u64
-    leaq  ou_gen_nnw(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_nnw, ouro_print
     call  ouro_nn_wnorm
     movq  %rax, %rdi
     call  ouro_print_u64
-    leaq  ou_gen_ver(%rip), %rdi
-    call  ouro_print
-    leaq  ou_solv_best(%rip), %rdi
-    call  ouro_print_genome
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_ver, ouro_print
+    gas_call_addr ou_solv_best, ouro_print_genome
+    gas_call_addr ou_nl, ouro_print
 
     # Dynamic Math Basis promotion: promote archived (permanently owned) depth >= 2 or every 4th concept!
     cmpq  $0, ou_cur_jit_owned(%rip)
@@ -3859,8 +3807,7 @@ _start:
     jmp   .Lgen_next
 
 .Lgen_unsolved:
-    leaq  ou_gen_miss(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_gen_miss, ouro_print
 
 .Lgen_next:
     # Online learning steps for the learnable speech + tool-use Mind (4 passes/gen, <1ms)!
@@ -3880,12 +3827,10 @@ _start:
     call  ouro_evolve_mind_arch
     testq %rax, %rax
     jz    .Lgen_poll_http
-    leaq  ou_mind_arch_1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_mind_arch_1, ouro_print
     movq  ouro_mind_arch_rewrites(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_mind_arch_2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_mind_arch_2, ouro_print
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 0(%rax), %eax
     shlq  $3, %rax
@@ -3894,8 +3839,7 @@ _start:
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
-    leaq  ou_mind_arch_3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_mind_arch_3, ouro_print
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 1(%rax), %eax
     shlq  $3, %rax
@@ -3904,16 +3848,13 @@ _start:
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
-    leaq  ou_mind_arch_4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_mind_arch_4, ouro_print
     movq  ouro_mind_accuracy(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_mind_arch_5(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_mind_arch_5, ouro_print
     movq  ouro_mind_arch_score(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_nl, ouro_print
 
 .Lgen_poll_http:
     # Non-blocking poll of native OpenResponses HTTP server
@@ -3955,8 +3896,7 @@ _start:
     js    .Ltext_error
     movq  %rax, ou_reply_base_hits(%rip)
     movq  %rdx, ou_reply_base_total(%rip)
-    leaq  ou_reply_base_report(%rip), %rdi
-    call  ouro_print_text_score
+    gas_call_addr ou_reply_base_report, ouro_print_text_score
     cmpq  $0, ou_stop_requested(%rip)
     jne   .Lexit_ok
 .Ltext_begin_train:
@@ -3973,8 +3913,7 @@ _start:
     call  ouro_text_corpus
     testq %rax, %rax
     js    .Ltext_error
-    leaq  ou_text_train_report(%rip), %rdi
-    call  ouro_print_text_score
+    gas_call_addr ou_text_train_report, ouro_print_text_score
     jmp   .Ltext_evaluate
 .Ltext_arch_search:
     movq  ou_text_eval_path(%rip), %rsi
@@ -3991,12 +3930,10 @@ _start:
     movq  %rax, %r14
     movq  %rcx, %rax
     movq  %rcx, ou_reply_weight_hits(%rip)
-    leaq  ou_reply_weight_report(%rip), %rdi
-    call  ouro_print_text_score
+    gas_call_addr ou_reply_weight_report, ouro_print_text_score
     testq %r14, %r14
     jne   .Ltext_evaluate
-    leaq  ou_reply_arch_none(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_reply_arch_none, ouro_print
     jmp   .Lexit_ok
 .Ltext_search:
     movq  ou_train_core(%rip), %rax
@@ -4008,20 +3945,15 @@ _start:
     js    .Ltext_error
     movq  %rcx, %r14
     movq  %r8, %r15
-    leaq  ou_reply_train_report(%rip), %rdi
-    call  ouro_print_text_score
-    leaq  ou_reply_train_prefix(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_reply_train_report, ouro_print_text_score
+    gas_call_addr ou_reply_train_prefix, ouro_print
     movq  %r14, %rdi
     call  ouro_print_u64
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
-    leaq  ou_reply_mutations(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_nl, ouro_print
+    gas_call_addr ou_reply_mutations, ouro_print
     movq  %r15, %rdi
     call  ouro_print_u64
-    leaq  ou_nl(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_nl, ouro_print
     jmp   .Ltext_evaluate
 .Ltext_eval_only:
     movq  ou_train_core(%rip), %rax
@@ -4080,22 +4012,18 @@ _start:
     movq  $1, ou_exit_status(%rip)
     jmp   .Lexit_ok
 .Ltext_discard:
-    leaq  ou_reply_discard(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_reply_discard, ouro_print
     jmp   .Lexit_ok
 .Ltext_arch_discard:
-    leaq  ou_reply_arch_discard(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_reply_arch_discard, ouro_print
     jmp   .Lexit_ok
 
 .Lgen_sig_stop:
-    leaq  ou_sig_msg(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sig_msg, ouro_print
 
 .Lgen_summary:
     # Show learned speech + tool-use emergence after evolution!
-    leaq  ou_mind_lbl_trained(%rip), %rdi
-    call  ouro_mind_print_demo
+    gas_call_addr ou_mind_lbl_trained, ouro_mind_print_demo
 
     # Atomic checkpoint save on exit/signal (if --state FILE was set)
     call  ouro_state_save
@@ -4112,19 +4040,15 @@ _start:
 .Lsum_rest_solver:
     call  ouro_mind_cleanup
     # Restore BOTH .text hotplug slots & cleanly free all JIT buffers (zero leaks!)
-    leaq  ou_hook_slot(%rip), %rdi
-    call  hotplug_is_active
+    gas_call_addr ou_hook_slot, hotplug_is_active
     testq %rax, %rax
     jz    .Lsum_rest_policy
-    leaq  ou_hook_slot(%rip), %rdi
-    call  hotplug_restore
+    gas_call_addr ou_hook_slot, hotplug_restore
 .Lsum_rest_policy:
-    leaq  ou_policy_hook_slot(%rip), %rdi
-    call  hotplug_is_active
+    gas_call_addr ou_policy_hook_slot, hotplug_is_active
     testq %rax, %rax
     jz    .Lsum_free_pol
-    leaq  ou_policy_hook_slot(%rip), %rdi
-    call  hotplug_restore
+    gas_call_addr ou_policy_hook_slot, hotplug_restore
 .Lsum_free_pol:
     movq  ou_policy_jit(%rip), %rdi
     testq %rdi, %rdi
@@ -4174,44 +4098,34 @@ _start:
     subq  %r15, %rax
     movq  %rax, %r14            # elapsed_ms
 
-    leaq  ou_sum_1(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_1, ouro_print
     movq  ou_total_gens(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_2(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_2, ouro_print
     movq  ou_hotplug_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_3(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_3, ouro_print
     movq  ou_archive_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_4(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_4, ouro_print
     movq  ou_basis_cnt(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_5(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_5, ouro_print
     movq  ou_graph_rewrites(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_6(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_6, ouro_print
     movq  ou_max_depth(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_7(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_7, ouro_print
     movq  ou_nn_updates(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_8(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_8, ouro_print
     movq  ou_total_evals(%rip), %rdi
     call  ouro_print_u64
-    leaq  ou_sum_9(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_9, ouro_print
     movq  %r14, %rdi
     call  ouro_print_u64
-    leaq  ou_sum_10(%rip), %rdi
-    call  ouro_print
+    gas_call_addr ou_sum_10, ouro_print
 
 .Lexit_ok:
     movq  $SYS_EXIT, %rax
