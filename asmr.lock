@@ -2,9 +2,9 @@
 asmr_lock_version = 2
 
 [pkg.hotplug]
-version = "0.1.6"
-dl = "https://github.com/asmrsh/hotplug/releases/download/v0.1.6/hotplug-0.1.6.tar.gz"
-cksum = "df1c74bb1d40ec8879a7a9d3194e07dd682303d03ce4be82fdd080c10f1069df"
+version = "0.1.7"
+dl = "https://github.com/asmrsh/hotplug/releases/download/v0.1.7/hotplug-0.1.7.tar.gz"
+cksum = "952694c813629bd8eb75e8472d2ce631c6c6558ab88ace1cdd136be59799252c"
 
 [pkg.hotplug.deps]
 gas-macros = "^0.1.5"
@@ -18,6 +18,6 @@ cksum = "a0b52ee11e76526118525abd11946261c56829dd61d0e85f21cc53d4823e35a8"
 gas-macros = "^0.1.5"
 
 [pkg.gas-macros]
-version = "0.1.7"
-dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.7/gas-macros-0.1.7.tar.gz"
-cksum = "7936063b05e2d16d9966ef00711757fa9d1501bfbf63a25e54f358fcf5e9cf59"
+version = "0.1.8"
+dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.8/gas-macros-0.1.8.tar.gz"
+cksum = "79b341238d46ffb2829fb2a71a5c3e4e8d6fc8e79b1da000d33c8a18239859c7"
