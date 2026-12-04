@@ -470,58 +470,14 @@ ouro_write:
     syscall
     ret
 
-ouro_strlen:
-    xorq  %rax, %rax
-.Losl_l:
-    cmpb  $0, (%rdi,%rax,1)
-    je    .Losl_d
-    incq  %rax
-    jmp   .Losl_l
-.Losl_d:
-    ret
-
 .globl ouro_print
 ouro_print:
     pushq %rdi
-    call  ouro_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     popq  %rsi
     movq  $1, %rdi
     jmp   ouro_write
-
-ouro_streq:
-    xorq  %rcx, %rcx
-.Lose_l:
-    movzbl (%rdi,%rcx,1), %eax
-    movzbl (%rsi,%rcx,1), %edx
-    cmpb  %dl, %al
-    jne   .Lose_no
-    testb %al, %al
-    jz    .Lose_yes
-    incq  %rcx
-    jmp   .Lose_l
-.Lose_yes:
-    movq  $1, %rax
-    ret
-.Lose_no:
-    xorq  %rax, %rax
-    ret
-
-ouro_parse_u64:
-    xorq  %rax, %rax
-.Lopu_l:
-    movzbl (%rdi), %ecx
-    cmpb  $'0', %cl
-    jb    .Lopu_d
-    cmpb  $'9', %cl
-    ja    .Lopu_d
-    imulq $10, %rax, %rax
-    subq  $'0', %rcx
-    addq  %rcx, %rax
-    incq  %rdi
-    jmp   .Lopu_l
-.Lopu_d:
-    ret
 
 .globl ouro_print_u64
 ouro_print_u64:
@@ -2921,7 +2877,7 @@ ouro_state_save:
 .Loss_path:
     # Reserve the ".tmp." suffix, eight PID hex digits and a NUL terminator.
     movq  %r12, %rdi
-    call  ouro_strlen
+    call  mem_strlen
     movq  %rax, %r13
     cmpq  $(SNAP_PATH_BYTES - 14), %r13
     ja    .Loss_error
@@ -3393,6 +3349,15 @@ ouro_print_text_score:
 # =============================================================================
 # ENTRY POINT: _start
 # =============================================================================
+# Compare the current argv token in %r14 with a named option.
+.macro match_option flag, handler
+    movq  %r14, %rdi
+    leaq  \flag(%rip), %rsi
+    call  mem_streq
+    testq %rax, %rax
+    jnz   \handler
+.endm
+
 .globl _start
 .weak ouro_transformer_init, ouro_transformer_close
 _start:
@@ -3412,225 +3377,52 @@ _start:
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %r14
 
-    movq  %r14, %rdi
-    leaq  ou_f_language(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Llanguage
-
-    movq  %r14, %rdi
-    leaq  ou_f_ver1(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lshow_ver
-
-    movq  %r14, %rdi
-    leaq  ou_f_ver2(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lshow_ver
-
-    movq  %r14, %rdi
-    leaq  ou_f_help1(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lshow_help
-
-    movq  %r14, %rdi
-    leaq  ou_f_help2(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lshow_help
-
-    movq  %r14, %rdi
-    leaq  ou_f_gens(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_gens
-
-    movq  %r14, %rdi
-    leaq  ou_f_seed(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_seed
-
-    movq  %r14, %rdi
-    leaq  ou_f_state(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_state
-
-    movq  %r14, %rdi
-    leaq  ou_f_mind_weights(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_mind_weights
-
-    movq  %r14, %rdi
-    leaq  ou_f_save_s(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_save_s
-
-    movq  %r14, %rdi
-    leaq  ou_f_serve(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_serve
-
-    movq  %r14, %rdi
-    leaq  ou_f_serve_only(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_serve_only
-
-    movq  %r14, %rdi
-    leaq  ou_f_transformer(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_transformer
-
-    movq  %r14, %rdi
-    leaq  ou_f_transformer_threads(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_transformer_threads
-
-    movq  %r14, %rdi
-    leaq  ou_f_transformer_live(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_transformer_live
-
-    movq  %r14, %rdi
-    leaq  ou_f_transformer_live_state(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_transformer_live_state
-
-    movq  %r14, %rdi
-    leaq  ou_f_text_train(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_text_train
-
-    movq  %r14, %rdi
-    leaq  ou_f_text_eval(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_text_eval
-
-    movq  %r14, %rdi
-    leaq  ou_f_train_core(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_train_core
-
-    movq  %r14, %rdi
-    leaq  ou_f_text_softmax(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_text_softmax
-
-    movq  %r14, %rdi
-    leaq  ou_f_reply_eval(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_reply_eval
-
-    movq  %r14, %rdi
-    leaq  ou_f_reply_gain(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_reply_gain
-
-    movq  %r14, %rdi
-    leaq  ou_f_reply_search(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_reply_search
-
-    movq  %r14, %rdi
-    leaq  ou_f_reply_arch_search(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_reply_arch_search
-
-    movq  %r14, %rdi
-    leaq  ou_f_reply_select(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_reply_select
-
-    movq  %r14, %rdi
-    leaq  ou_f_dialogue_tsv(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_dialogue_tsv
-
-    movq  %r14, %rdi
-    leaq  ou_f_evidence_tsv(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_evidence_tsv
-
-    movq  %r14, %rdi
-    leaq  ou_f_code_text(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_code_text
-
-    movq  %r14, %rdi
-    leaq  ou_f_infill_tsv(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_infill_tsv
-
-    movq  %r14, %rdi
-    leaq  ou_f_infill(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_infill
-
-    movq  %r14, %rdi
-    leaq  ou_f_infill_candidates(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_infill_candidates
-
-    movq  %r14, %rdi
-    leaq  ou_f_infill_guard(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_infill_guard
-
-    movq  %r14, %rdi
-    leaq  ou_f_keep_prompt(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_keep_prompt
-
-    movq  %r14, %rdi
-    leaq  ou_f_pool_prompt(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_pool_prompt
-
-    movq  %r14, %rdi
-    leaq  ou_f_dialogue_head(%rip), %rsi
-    call  ouro_streq
-    testq %rax, %rax
-    jnz   .Lset_dialogue_head
+    match_option ou_f_language, .Llanguage
+    match_option ou_f_ver1, .Lshow_ver
+    match_option ou_f_ver2, .Lshow_ver
+    match_option ou_f_help1, .Lshow_help
+    match_option ou_f_help2, .Lshow_help
+    match_option ou_f_gens, .Lset_gens
+    match_option ou_f_seed, .Lset_seed
+    match_option ou_f_state, .Lset_state
+    match_option ou_f_mind_weights, .Lset_mind_weights
+    match_option ou_f_save_s, .Lset_save_s
+    match_option ou_f_serve, .Lset_serve
+    match_option ou_f_serve_only, .Lset_serve_only
+    match_option ou_f_transformer, .Lset_transformer
+    match_option ou_f_transformer_threads, .Lset_transformer_threads
+    match_option ou_f_transformer_live, .Lset_transformer_live
+    match_option ou_f_transformer_live_state, .Lset_transformer_live_state
+    match_option ou_f_text_train, .Lset_text_train
+    match_option ou_f_text_eval, .Lset_text_eval
+    match_option ou_f_train_core, .Lset_train_core
+    match_option ou_f_text_softmax, .Lset_text_softmax
+    match_option ou_f_reply_eval, .Lset_reply_eval
+    match_option ou_f_reply_gain, .Lset_reply_gain
+    match_option ou_f_reply_search, .Lset_reply_search
+    match_option ou_f_reply_arch_search, .Lset_reply_arch_search
+    match_option ou_f_reply_select, .Lset_reply_select
+    match_option ou_f_dialogue_tsv, .Lset_dialogue_tsv
+    match_option ou_f_evidence_tsv, .Lset_evidence_tsv
+    match_option ou_f_code_text, .Lset_code_text
+    match_option ou_f_infill_tsv, .Lset_infill_tsv
+    match_option ou_f_infill, .Lset_infill
+    match_option ou_f_infill_candidates, .Lset_infill_candidates
+    match_option ou_f_infill_guard, .Lset_infill_guard
+    match_option ou_f_keep_prompt, .Lset_keep_prompt
+    match_option ou_f_pool_prompt, .Lset_pool_prompt
+    match_option ou_f_dialogue_head, .Lset_dialogue_head
 
     incq  %rbx
     jmp   .Larg_l
+.purgem match_option
 
 .Lset_gens:
     incq  %rbx
     cmpq  %r12, %rbx
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     movq  %rax, ou_gens(%rip)   # 0 = infinite until SIGINT/SIGTERM!
     jmp   .Larg_next
 
@@ -3639,7 +3431,7 @@ _start:
     cmpq  %r12, %rbx
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     testq %rax, %rax
     jz    .Larg_next
     movq  %rax, ou_rng_state(%rip)
@@ -3666,7 +3458,7 @@ _start:
     cmpq  %r12, %rbx
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     imulq $1000, %rax, %rax
     movq  %rax, ou_save_every_ms(%rip)
     jmp   .Larg_next
@@ -3676,7 +3468,7 @@ _start:
     cmpq  %r12, %rbx
     jae   .Lrun_engine
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     movq  %rax, ou_serve_port(%rip)
     jmp   .Larg_next
 
@@ -3702,7 +3494,7 @@ _start:
     jae   .Ltransformer_threads_error
     movq  (%r13,%rbx,8), %rdi
     movq  %rdi, %r14
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     cmpb  $0, (%rdi)
     jne   .Ltransformer_threads_error
     subq  %r14, %rdi
@@ -3752,11 +3544,11 @@ _start:
     cmpq  %r12, %rbx
     jae   .Lreply_search_error
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_strlen
+    call  mem_strlen
     cmpq  $18, %rax              # Bound the input before parsing as an integer.
     ja    .Lreply_search_error
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     cmpb  $0, (%rdi)
     jne   .Lreply_search_error
     testq %rax, %rax
@@ -3829,11 +3621,11 @@ _start:
     cmpq  %r12, %rbx
     jae   .Linfill_candidate_error
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_strlen
+    call  mem_strlen
     cmpq  $2, %rax
     ja    .Linfill_candidate_error
     movq  (%r13,%rbx,8), %rdi
-    call  ouro_parse_u64
+    call  mem_dec_to_u64
     cmpb  $0, (%rdi)
     jne   .Linfill_candidate_error
     testq %rax, %rax
