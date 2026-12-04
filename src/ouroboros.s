@@ -1,6 +1,8 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -1693,8 +1695,7 @@ ouro_propose:
     # Novelty bonus (+200) if signature not yet in Discovered Concept Archive
     movq  %r13, %rdi
     call  ouro_sig_in_archive
-    testq %rax, %rax
-    jnz   .Lopr_cmp
+    gas_test_jnz q, %rax, .Lopr_cmp
     addq  $200, %rbx
 
 .Lopr_cmp:
@@ -2147,8 +2148,7 @@ ouro_install_policy_graph:
     leaq  ou_policy_hook_slot(%rip), %rdi
     leaq  ouro_active_policy(%rip), %rsi
     call  hotplug_hook
-    testq %rax, %rax
-    js    .Loipg_fail
+    gas_test_js q, %rax, .Loipg_fail
 
     # Return combined native JIT bytes (act_jit + policy_jit)
     movq  ou_act_jit(%rip), %rdi
@@ -2616,8 +2616,7 @@ ouro_state_save:
     movq  $O_WR_CREAT_EXCL, %rsi
     movq  $FILE_MODE_0644, %rdx
     syscall
-    testq %rax, %rax
-    js    .Loss_error
+    gas_test_js q, %rax, .Loss_error
     movq  %rax, %rbx            # fd
 
     xorl  %r8d, %r8d
@@ -2642,19 +2641,16 @@ ouro_state_save:
     syscall
     cmpq  $-4, %rax
     je    .Loss_sync
-    testq %rax, %rax
-    js    .Loss_close_error
+    gas_test_js q, %rax, .Loss_close_error
     movq  $SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
-    testq %rax, %rax
-    js    .Loss_unlink_error
+    gas_test_js q, %rax, .Loss_unlink_error
     movq  $SYS_RENAME, %rax
     movq  %r13, %rdi
     movq  %r12, %rsi
     syscall
-    testq %rax, %rax
-    js    .Loss_unlink_error
+    gas_test_js q, %rax, .Loss_unlink_error
 
 .Loss_log:
     gas_call_addr ou_saved_1, ouro_print
@@ -2702,8 +2698,7 @@ ouro_state_load:
     syscall
     cmpq  $-2, %rax             # ENOENT
     je    .Losl_fresh
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
     movq  %rax, %r13            # fd
     leaq  ou_snap_buf(%rip), %rbx
     xorl  %r14d, %r14d
@@ -2716,8 +2711,7 @@ ouro_state_load:
     syscall
     cmpq  $-4, %rax
     je    .Losl_read
-    testq %rax, %rax
-    js    .Losl_read_error
+    gas_test_js q, %rax, .Losl_read_error
     jz    .Losl_close
     addq  %rax, %r14
     cmpq  $SNAP_MAX_BYTES, %r14
@@ -2757,8 +2751,7 @@ ouro_state_load:
 .Losl_load_dialogue:
     leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
     call  ouro_mind_load_dialogue_head
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
     jmp   .Losl_read_head
 .Losl_tools_dialogue:
     cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
@@ -2774,8 +2767,7 @@ ouro_state_load:
 .Losl_tool_dialogue_data:
     leaq  SNAP_DIALOGUE_BYTES(%rbx), %rdi
     call  ouro_mind_load_tool_heads
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
     jmp   .Losl_load_dialogue
 .Losl_tools:
     cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
@@ -2791,13 +2783,11 @@ ouro_state_load:
 .Losl_tool_data:
     leaq  SNAP_TOTAL_BYTES(%rbx), %rdi
     call  ouro_mind_load_tool_heads
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
 .Losl_read_head:
     leaq  SNAP_MODEL_BYTES(%rbx), %rdi
     call  ouro_mind_read_state_load
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
     cmpl  $SNAP_TOOLS_VERSION, 4(%rbx)
     sete  %al
 .if OURO_MIND_UTF8
@@ -2816,8 +2806,7 @@ ouro_state_load:
 .Losl_model:
     leaq  SNAP_ENGINE_BYTES(%rbx), %rdi
     call  ouro_mind_state_load
-    testq %rax, %rax
-    js    .Losl_invalid
+    gas_test_js q, %rax, .Losl_invalid
     jmp   .Losl_unpack
 .Losl_legacy:
     cmpl  $SNAP_OLD_VERSION, 4(%rbx)
@@ -3303,8 +3292,7 @@ _start:
     call  ouro_mind_init
     movq  16(%r13), %rdi
     call  ouro_mind_load_language
-    testq %rax, %rax
-    jnz   .Llanguage_error
+    gas_test_jnz q, %rax, .Llanguage_error
     movq  $3, %rbx
 .Llanguage_prefix:
     movq  (%r13,%rbx,8), %rdi
@@ -3355,16 +3343,14 @@ _start:
     jne   .Linfill_error
     jmp   .Lrun_demo
 .Lrun_check_state:
-    testq %rax, %rax
-    js    .Lstate_error
+    gas_test_js q, %rax, .Lstate_error
     jnz   .Lrun_demo
     cmpq  $0, ou_reply_arch_search(%rip)
     jne   .Lreply_arch_error
     movq  ou_mind_weights_path(%rip), %rdi
     gas_test_jz q, %rdi, .Lrun_fresh
     call  ouro_mind_load_language
-    testq %rax, %rax
-    jnz   .Lmind_weights_error
+    gas_test_jnz q, %rax, .Lmind_weights_error
 .Lrun_fresh:
     call  ouro_nn_init
     call  ouro_graph_init
@@ -3390,8 +3376,7 @@ _start:
     orq   ou_text_eval_path(%rip), %rax
     jne   .Linfill_guard_error
     call  ouro_infill_load_guard
-    testq %rax, %rax
-    js    .Linfill_guard_error
+    gas_test_js q, %rax, .Linfill_guard_error
 .Lrun_select_corpus:
     cmpq  $0, ou_reply_arch_search(%rip)
     jne   .Lrun_check_arch
@@ -3426,8 +3411,7 @@ _start:
 .Lrun_timer:
     # Start native pure-ASM non-blocking OpenResponses HTTP server if --serve PORT
     movq  ou_serve_port(%rip), %rdi
-    testq %rdi, %rdi
-    jnz   .Lrun_http
+    gas_test_jnz q, %rdi, .Lrun_http
     cmpq  $0, ou_serve_only(%rip)
     jne   .Lserve_error
     jmp   .Lrun_timer_go
@@ -3442,15 +3426,12 @@ _start:
     movq  ou_infill_prefix(%rip), %rsi
     movq  ou_infill_suffix(%rip), %rdx
     call  ouro_infill_prompt
-    testq %rax, %rax
-    js    .Linfill_error
+    gas_test_js q, %rax, .Linfill_error
     leaq  ou_infill_context(%rip), %rdi
     movq  ou_infill_limit(%rip), %rsi
-    testq %rsi, %rsi
-    jnz   .Lrun_infill_set
+    gas_test_jnz q, %rsi, .Lrun_infill_set
     call  ouro_mind_infer_scored
-    testq %rax, %rax
-    js    .Linfill_generation_error
+    gas_test_js q, %rax, .Linfill_generation_error
     movq  %rax, %rdx
     movl  $1, %edi
     leaq  ouro_mind_reply_buf(%rip), %rsi
@@ -3458,8 +3439,7 @@ _start:
 .Lrun_infill_set:
     leaq  ou_infill_set(%rip), %rdx
     call  ouro_infill_candidates
-    testq %rax, %rax
-    js    .Linfill_generation_error
+    gas_test_js q, %rax, .Linfill_generation_error
     movq  %rax, %rdx
     movl  $1, %edi
     leaq  ou_infill_set(%rip), %rsi
@@ -3471,8 +3451,7 @@ _start:
     cmpq  $65535, %rdi
     ja    .Lserve_error
     call  ouro_http_init
-    testq %rax, %rax
-    js    .Lserve_error
+    gas_test_js q, %rax, .Lserve_error
 .Lrun_timer_go:
     call  ouro_now_ms
     movq  %rax, %r15            # start_ms
@@ -3510,12 +3489,10 @@ _start:
     gas_test_jz q, %rax, .Ltransformer_error
     movq  ouro_transformer_weights(%rip), %rdi
     call  *%rax
-    testq %rax, %rax
-    js    .Ltransformer_error
+    gas_test_js q, %rax, .Ltransformer_error
     movq  ou_serve_port(%rip), %rdi
     call  ouro_http_init
-    testq %rax, %rax
-    js    .Ltransformer_listener_error
+    gas_test_js q, %rax, .Ltransformer_listener_error
 .Ltransformer_loop:
     cmpq  $0, ouro_stop_requested(%rip)
     jne   .Ltransformer_done
@@ -3572,8 +3549,7 @@ _start:
     gas_pop rbx  # rbx = sig
     gas_pop rax  # drop zpd_score
 
-    testq %r13, %r13
-    jnz   .Lgen_unsolved
+    gas_test_jnz q, %r13, .Lgen_unsolved
 
     # 3. MASTERY! Compile Solver's winning genome to native x86_64 via `jit`
     gas_call_addr ou_solv_best, ouro_jit_compile
@@ -3604,8 +3580,7 @@ _start:
     leaq  ou_hook_slot(%rip), %rdi
     leaq  ouro_active_solver(%rip), %rsi
     call  hotplug_hook
-    testq %rax, %rax
-    js    .Lgen_unsolved
+    gas_test_js q, %rax, .Lgen_unsolved
 
     # 5. Live-verify the self-modified `ouro_active_solver` on all 8 probes!
     xorq  %rcx, %rcx
@@ -3644,8 +3619,7 @@ _start:
     # Record novel concept + permanent native JIT fn_ptr into Archive for OP_CALL bootstrap!
     movq  %rbx, %rdi
     call  ouro_sig_in_archive
-    testq %rax, %rax
-    jnz   .Lgen_print_hp
+    gas_test_jnz q, %rax, .Lgen_print_hp
     movq  ou_archive_cnt(%rip), %rcx
     cmpq  $MAX_ARCHIVE, %rcx
     jae   .Lgen_print_hp
@@ -3717,8 +3691,7 @@ _start:
     xorq  %rdx, %rdx
     movq  $5, %rcx
     divq  %rcx
-    testq %rdx, %rdx
-    jnz   .Lgen_poll_http
+    gas_test_jnz q, %rdx, .Lgen_poll_http
     call  ouro_evolve_graph
     call  ouro_evolve_mind_arch
     gas_test_jz q, %rax, .Lgen_poll_http
@@ -3783,8 +3756,7 @@ _start:
     movl  $TEXT_REPLY_EVAL, %esi
     movl  $1, %edx
     call  ouro_text_corpus
-    testq %rax, %rax
-    js    .Ltext_error
+    gas_test_js q, %rax, .Ltext_error
     movq  %rax, ou_reply_base_hits(%rip)
     movq  %rdx, ou_reply_base_total(%rip)
     gas_call_addr ou_reply_base_report, ouro_print_text_score
@@ -3801,8 +3773,7 @@ _start:
     incq  %rsi                  # mode 1 trains readout only, mode 2 trains core too
     movq  ou_dialogue_tsv(%rip), %rdx
     call  ouro_text_corpus
-    testq %rax, %rax
-    js    .Ltext_error
+    gas_test_js q, %rax, .Ltext_error
     gas_call_addr ou_text_train_report, ouro_print_text_score
     jmp   .Ltext_evaluate
 .Ltext_arch_search:
@@ -3813,16 +3784,14 @@ _start:
     call  ouro_reply_arch_search
     cmpq  $0, ou_stop_requested(%rip)
     jne   .Lexit_ok
-    testq %rax, %rax
-    js    .Ltext_error
+    gas_test_js q, %rax, .Ltext_error
     cmpq  ou_reply_base_total(%rip), %rdx
     jne   .Ltext_error
     movq  %rax, %r14
     movq  %rcx, %rax
     movq  %rcx, ou_reply_weight_hits(%rip)
     gas_call_addr ou_reply_weight_report, ouro_print_text_score
-    testq %r14, %r14
-    jne   .Ltext_evaluate
+    gas_test_jnz q, %r14, .Ltext_evaluate
     gas_call_addr ou_reply_arch_none, ouro_print
     jmp   .Lexit_ok
 .Ltext_search:
@@ -3831,8 +3800,7 @@ _start:
     jne   .Lreply_search_error
     movq  ou_reply_trials(%rip), %rsi
     call  ouro_reply_search
-    testq %rax, %rax
-    js    .Ltext_error
+    gas_test_js q, %rax, .Ltext_error
     movq  %rcx, %r14
     movq  %r8, %r15
     gas_call_addr ou_reply_train_report, ouro_print_text_score
@@ -3861,8 +3829,7 @@ _start:
     movl  $TEXT_REPLY_EVAL, %esi
 .Ltext_run_eval:
     call  ouro_text_corpus
-    testq %rax, %rax
-    js    .Ltext_error
+    gas_test_js q, %rax, .Ltext_error
     leaq  ou_text_eval_report(%rip), %rdi
     cmpq  $0, ou_reply_eval(%rip)
     je    .Ltext_print_eval

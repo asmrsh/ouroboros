@@ -30,6 +30,7 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
 .include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
@@ -722,8 +723,7 @@ ouro_mind_step_compiled:
 
 .Lmsc_act_sw:
     movq  8(%rsp), %rax
-    testq %rax, %rax
-    jne   .Lmsc_a1
+    gas_test_jnz q, %rax, .Lmsc_a1
     # 0=ReLU
     testq %rbx, %rbx
     jns   .Lmsc_clamp
@@ -976,8 +976,7 @@ ouro_mind_state_load:
     movzbl MIND_REC_SPLIT_OFFSET(%rdx), %eax
     cmpb  $3, MIND_REC_TAIL_OFFSET(%rdx)
     ja    .Lmsl_invalid
-    testl %eax, %eax
-    jnz   .Lmsl_split
+    gas_test_jnz l, %eax, .Lmsl_split
     cmpb  $0, MIND_REC_TAIL_OFFSET(%rdx)
     jne   .Lmsl_invalid
     jmp   .Lmsl_accuracy
@@ -1282,8 +1281,7 @@ ouro_mind_extract_nums:
     incq  %rdi
     jmp   .Lmen_dig
 .Lmen_endnum:
-    testq %r8, %r8
-    jnz   .Lmen_n1
+    gas_test_jnz q, %r8, .Lmen_n1
     movq  %rcx, ou_mind_arg0(%rip)
     incq  %r8
     jmp   .Lmen_scan
@@ -1551,8 +1549,7 @@ ouro_mind_predict_text:
 ouro_mind_app_u64:
     gas_push rbx
     gas_save_args r8, rax
-    testq %rax, %rax
-    jnz   .Lmau_c
+    gas_test_jnz q, %rax, .Lmau_c
     movb  $'0', (%r8)
     leaq  1(%r8), %rax
     gas_pop rbx
@@ -1567,8 +1564,7 @@ ouro_mind_app_u64:
     addb  $'0', %dl
     movb  %dl, (%r9,%rcx,1)
     incq  %rcx
-    testq %rax, %rax
-    jnz   .Lmau_div
+    gas_test_jnz q, %rax, .Lmau_div
     xorq  %r10, %r10
 .Lmau_rev:
     gas_test_jz q, %rcx, .Lmau_d
@@ -1731,8 +1727,7 @@ ouro_mind_infer_context:
     cmpq  $0, ou_mind_has_tool_res(%rip)
     jne   .Lmi_numeric
     movq  8(%rsp), %rcx
-    testq %rcx, %rcx
-    jnz   .Lmi_copy
+    gas_test_jnz q, %rcx, .Lmi_copy
     cmpb  $0, 16(%rsp)
     jne   .Lmi_fin
     jmp   .Lmi_numeric
@@ -1975,8 +1970,7 @@ ouro_mind_begin_reply:
     ret
 .Lmbr_mean:
     movq  ou_mind_prompt_count(%rip), %r8
-    testq %r8, %r8
-    jnz   .Lmbr_reduce
+    gas_test_jnz q, %r8, .Lmbr_reduce
     leaq  ou_mind_reply_prompt(%rip), %rdi
     xorl  %eax, %eax
     movl  $MIND_HID, %ecx
@@ -2037,8 +2031,7 @@ ouro_mind_should_read:
     movb  $32, %al
     jmp   .Lmsr_mask_write
 .Lmsr_unquoted:
-    testl %r8d, %r8d
-    jnz   .Lmsr_mask
+    gas_test_jnz l, %r8d, .Lmsr_mask
 .Lmsr_mask_write:
     stosb
     decl  %ecx
@@ -2128,8 +2121,7 @@ ouro_mind_tool_features:
     xorl  %r9d, %r9d
     xorl  %r10d, %r10d
 .Lmtf_next:
-    testl %r11d, %r11d
-    jnz   .Lmtf_byte
+    gas_test_jnz l, %r11d, .Lmtf_byte
 .if OURO_MIND_UTF8
     movq  %r12, %rdi
     popq  %r12
@@ -3270,8 +3262,7 @@ ouro_quine_align_step:
     xorq  %rdx, %rdx
     movq  $10, %rcx
     divq  %rcx
-    testq %rdx, %rdx
-    jnz   .Loqa_done
+    gas_test_jnz q, %rdx, .Loqa_done
 .Loqa_log:
     gas_call_addr oq_msg1, ouro_print
     movq  8(%rsp), %rdi

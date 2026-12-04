@@ -1,6 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -206,8 +207,7 @@ ouro_http_init:
     movq  $SOCK_STREAM_NB, %rsi
     xorq  %rdx, %rdx
     syscall
-    testq %rax, %rax
-    js    .Lohi_fail
+    gas_test_js q, %rax, .Lohi_fail
     movq  %rax, %rbx            # listen fd
 
     # setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &1, 4)
@@ -234,15 +234,13 @@ ouro_http_init:
     movq  %rsp, %rsi
     movq  $16, %rdx
     syscall
-    testq %rax, %rax
-    js    .Lohi_close
+    gas_test_js q, %rax, .Lohi_close
 
     movq  $SYS_LISTEN, %rax
     movq  %rbx, %rdi
     movq  $16, %rsi
     syscall
-    testq %rax, %rax
-    js    .Lohi_close
+    gas_test_js q, %rax, .Lohi_close
 
     movq  %rbx, ou_http_fd(%rip)
 
@@ -279,8 +277,7 @@ ouro_http_init:
 .globl ouro_http_close
 ouro_http_close:
     movq  ou_http_fd(%rip), %rdi
-    testq %rdi, %rdi
-    js    .Lohc_d
+    gas_test_js q, %rdi, .Lohc_d
     movq  $SYS_CLOSE, %rax
     syscall
     movq  $-1, ou_http_fd(%rip)
@@ -400,8 +397,7 @@ or_read_request:
     movq %r13, %rdi
     leaq (%r13,%r15), %rsi
     call or_http_length
-    testq %rax, %rax
-    js .Lorr_bad
+    gas_test_js q, %rax, .Lorr_bad
     movq %rax, ou_http_json_len(%rip)
     leaq (%r13,%r15), %rcx
     movq %rcx, ou_http_json(%rip)
@@ -519,13 +515,11 @@ or_build_openresponses_json:
     leaq ou_http_input(%rip), %rdx
     movl $512, %ecx
     call openresponses_input
-    testq %rax, %rax
-    js .Lobor_return
+    gas_test_js q, %rax, .Lobor_return
     movq %rax, %r12
 .Lobor_check_limit:
     call or_reply_limit
-    testq %rax, %rax
-    js .Lobor_return
+    gas_test_js q, %rax, .Lobor_return
     movq %rax, ou_http_reply_limit(%rip)
     incq ou_http_seq(%rip)
 
@@ -652,8 +646,7 @@ or_build_openresponses_json:
     call ouro_external_plan_exchange
     cmpq $-1, %rax
     je .Lobor_external_single
-    testq %rax, %rax
-    js .Lobor_return
+    gas_test_js q, %rax, .Lobor_return
     movq %rax, %r14
     gas_test_jz q, %rdx, .Lobor_wrap
     movq %rax, ou_http_external_len(%rip)
@@ -763,8 +756,7 @@ or_build_openresponses_json:
     movl $HTTP_TRANSFORMER_DEFAULT_REPLY, %eax
     cmovzq %rax, %r8
     call ouro_transformer_reply
-    testq %rax, %rax
-    js .Lobor_return
+    gas_test_js q, %rax, .Lobor_return
     movq %r8, ou_http_incomplete(%rip)
     movq %rdx, %r12
     movq %rcx, (%rsp)
@@ -783,8 +775,7 @@ or_build_openresponses_json:
     call ouro_transformer_tool_args
     cmpq $-2, %rax
     je .Lobor_malformed_tool
-    testq %rax, %rax
-    js .Lobor_failed_retry
+    gas_test_js q, %rax, .Lobor_failed_retry
     jz .Lobor_wrap
     cmpq $3, %rdx
     sete ou_http_custom_tool(%rip)
@@ -893,8 +884,7 @@ or_send_sse:
     movl $2, %ecx
 .Losse_encode_item:
     call openresponses_encode_item
-    testq %rax, %rax
-    js .Losse_done
+    gas_test_js q, %rax, .Losse_done
     movq %rax, %r13
     movq $0, (%rsp)
     cmpq $0, ouro_transformer_weights(%rip)
@@ -905,8 +895,7 @@ or_send_sse:
     movl $HTTP_RESPONSE_MAX, %esi
     leaq ou_http_reply(%rip), %rdx
     call openresponses_encode_text_events
-    testq %rax, %rax
-    js .Losse_done
+    gas_test_js q, %rax, .Losse_done
     movq %rax, (%rsp)
 .Losse_headers:
     movq %r12, %rdi
@@ -1033,8 +1022,7 @@ ouro_http_wait:
 ouro_http_poll:
     gas_push rbx, r12, r13
     movq  ou_http_fd(%rip), %r12
-    testq %r12, %r12
-    js    .Lohp_done
+    gas_test_js q, %r12, .Lohp_done
 
     xorq  %r13, %r13            # handled count
 .Lohp_loop:
@@ -1047,14 +1035,12 @@ ouro_http_poll:
     xorq  %rdx, %rdx
     xorq  %r10, %r10
     syscall
-    testq %rax, %rax
-    js    .Lohp_done            # EAGAIN -> no pending client
+    gas_test_js q, %rax, .Lohp_done  # EAGAIN -> no pending client
     movq  %rax, %rbx            # client_fd
 
     movq  %rbx, %rdi
     call  or_read_request
-    testq %rax, %rax
-    js    .Lohp_close
+    gas_test_js q, %rax, .Lohp_close
 
     leaq  ou_http_req(%rip), %rdi
     leaq  or_rt_models(%rip), %rsi
@@ -1107,8 +1093,7 @@ ouro_http_poll:
     je    .Lohp_context_request
     cmpq  $-90, %rax
     je    .Lohp_message_request
-    testq %rax, %rax
-    js    .Lohp_bad_request
+    gas_test_js q, %rax, .Lohp_bad_request
     movq  %rax, ou_http_body_len(%rip)
     cmpq  $0, ou_http_stream(%rip)
     jne   .Lohp_stream

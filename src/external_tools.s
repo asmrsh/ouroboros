@@ -1,4 +1,5 @@
 # Native read-only external tool path. Codex owns command execution.
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -155,8 +156,7 @@ et_has_exec:
     leaq et_none(%rip), %rsi
     movq %r12, %rdx
     call et_string_is
-    testq %rax, %rax
-    jnz .Leth_no
+    gas_test_jnz q, %rax, .Leth_no
     movq %r13, %rdi
     movq %r12, %rsi
     leaq et_tools(%rip), %rdx
@@ -190,11 +190,9 @@ et_has_exec:
     movq %r14, %rdx
     movq (%rsp), %rsi
     call et_string_is
-    testq %rax, %rax
-    jnz .Leth_return
+    gas_test_jnz q, %rax, .Leth_return
 .Leth_advance:
-    testq %r15, %r15
-    jnz .Leth_next
+    gas_test_jnz q, %r15, .Leth_next
 .Leth_no:
     xorl %eax, %eax
 .Leth_return:
@@ -263,8 +261,7 @@ ouro_external_read_args:
     je .Leta_cut
     lodsb
     stosb
-    testb %al, %al
-    jnz .Leta_prompt
+    gas_test_jnz b, %al, .Leta_prompt
     jmp .Leta_predict
 .Leta_cut:
     movb $0, (%rdi)
@@ -454,8 +451,7 @@ et_compile_clause:
     movq %rdx, 528(%rsp)
     movq %rcx, %rdi
     call et_then
-    testq %rax, %rax
-    jnz .Letcc_none
+    gas_test_jnz q, %rax, .Letcc_none
     movq %rsp, %rdi
     leaq et_prompt(%rip), %rsi
     movl $ET_PROMPT_LEN, %ecx
@@ -464,8 +460,7 @@ et_compile_clause:
 .Letcc_copy:
     lodsb
     stosb
-    testb %al, %al
-    jnz .Letcc_copy
+    gas_test_jnz b, %al, .Letcc_copy
     movq %rsp, %rdi
     call ouro_mind_should_read
     gas_test_jz q, %rax, .Letcc_return
@@ -635,8 +630,7 @@ ouro_external_followup_args:
 .Letf_prompt:
     lodsb
     stosb
-    testb %al, %al
-    jnz .Letf_prompt
+    gas_test_jnz b, %al, .Letf_prompt
     leaq 512(%rsp), %rdi
     call ouro_mind_should_read
     gas_test_jz q, %rax, .Letf_no
@@ -722,8 +716,7 @@ ouro_external_plan_exchange:
     movq %rax, 1624(%rsp)
     leaq et_second_line(%rip), %r12
     movl $4, %r13d
-    testq %r8, %r8
-    jnz .Letpe_check_ids
+    gas_test_jnz q, %r8, .Letpe_check_ids
     leaq et_failed_line(%rip), %r12
     movl $ET_FAILED_LINE_LEN, %r13d
 .Letpe_check_ids:
@@ -839,8 +832,7 @@ et_plan_turn_items:
     incq %rbx
 .Letpti_next:
     movq (%rsp), %rdi
-    testq %rdi, %rdi
-    jnz .Letpti_item
+    gas_test_jnz q, %rdi, .Letpti_item
     movq %rbx, %rax
     jmp .Letpti_return
 .Letpti_direct:
@@ -992,8 +984,7 @@ et_select_result:
     movq %rcx, %rdi
     cmpq $1, 48(%rsp)
     je .Letr_scan_prior
-    testq %rdi, %rdi
-    jnz .Letr_next
+    gas_test_jnz q, %rdi, .Letr_next
 .Letr_check_pair:
     cmpq $0, 0(%rsp)
     je .Letr_none
@@ -1181,16 +1172,13 @@ et_output_succeeded:
     jae .Letos_no
     leaq et_output_start+1(%rip), %r11
     call et_header_matches
-    testq %rax, %rax
-    jnz .Letos_no
+    gas_test_jnz q, %rax, .Letos_no
     leaq et_final_output+1(%rip), %r11
     call et_header_matches
-    testq %rax, %rax
-    jnz .Letos_no
+    gas_test_jnz q, %rax, .Letos_no
     leaq et_success(%rip), %r11
     call et_header_matches
-    testq %rax, %rax
-    jnz .Letos_yes
+    gas_test_jnz q, %rax, .Letos_yes
 .Letos_advance:
     cmpq %r9, %r10
     jae .Letos_no
@@ -1218,12 +1206,10 @@ et_command_output:
     jae .Letco_trim
     leaq et_output_start(%rip), %r11
     call et_header_matches
-    testq %rax, %rax
-    jnz .Letco_stdout
+    gas_test_jnz q, %rax, .Letco_stdout
     leaq et_final_output(%rip), %r11
     call et_header_matches
-    testq %rax, %rax
-    jnz .Letco_stdout
+    gas_test_jnz q, %rax, .Letco_stdout
     incq %r10
     jmp .Letco_line
 .Letco_stdout:
@@ -1388,8 +1374,7 @@ ouro_dialogue_prompt:
     subq %r14, %r15
 .Letd_advance:
     movq 16(%rsp), %rdi
-    testq %rdi, %rdi
-    jnz .Letd_next
+    gas_test_jnz q, %rdi, .Letd_next
 .Letd_none:
     xorl %eax, %eax
     jmp .Letd_return
@@ -1448,13 +1433,11 @@ ouro_dialogue_span:
     incq %rsi
     cmpb $96, -1(%rsi)
     jne .Letspan_byte
-    testq %r11, %r11
-    jnz .Letspan_close
+    gas_test_jnz q, %r11, .Letspan_close
     movq %rsi, %r11
     jmp .Letspan_byte
 .Letspan_close:
-    testq %rcx, %rcx
-    jnz .Letspan_next                 # ambiguous: another quoted span on this line
+    gas_test_jnz q, %rcx, .Letspan_next  # ambiguous: another quoted span on this line
     leaq -1(%rsi), %rcx
     jmp .Letspan_byte
 .Letspan_pair:
@@ -1503,8 +1486,7 @@ et_dialogue_part:
     je .Letp_return
 .Letp_advance:
     movq (%rsp), %rdi
-    testq %rdi, %rdi
-    jnz .Letp_next
+    gas_test_jnz q, %rdi, .Letp_next
     xorl %eax, %eax
 .Letp_return:
     addq $8, %rsp

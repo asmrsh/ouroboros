@@ -1,4 +1,6 @@
 # Streaming character pretraining for the native recurrent model.
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -157,8 +159,7 @@ ouro_text_corpus:
     xorl  %esi, %esi
     xorl  %edx, %edx
     syscall
-    testq %rax, %rax
-    js    .Ltc_open_error
+    gas_test_js q, %rax, .Ltc_open_error
     gas_push rbp, rbx, r12, r13, r14, r15
     subq  $24, %rsp
     movq  %rax, %r12
@@ -201,8 +202,7 @@ ouro_text_corpus:
     syscall
     cmpq  $-4, %rax
     je    .Ltc_read
-    testq %rax, %rax
-    js    .Ltc_read_error
+    gas_test_js q, %rax, .Ltc_read_error
     jz    .Ltc_eof
     leaq  text_buffer(%rip), %rbx
     leaq  (%rbx,%rax), %rbp
@@ -308,8 +308,7 @@ ouro_text_corpus:
     leaq  text_infill_fields(%rip), %rsi
     leaq  text_infill_fields+MIND_CONTEXT_BYTES(%rip), %rdx
     call  ouro_infill_prompt
-    testq %rax, %rax
-    js    .Ltc_read_error
+    gas_test_js q, %rax, .Ltc_read_error
     leaq  text_prompt(%rip), %rdi
     jmp   .Ltc_prompt_ready
 .Ltc_separator:
@@ -629,8 +628,7 @@ ouro_reply_search:
     movl  $TEXT_REPLY_EVAL, %esi
     movl  $1, %edx
     call  ouro_text_corpus
-    testq %rax, %rax
-    js    .Lrs_return
+    gas_test_js q, %rax, .Lrs_return
     movq  %rax, %r14             # Best exact score
     movq  %rcx, %r15             # Best prefix score
     movq  %rdx, 0(%rsp)          # Number of corpus rows
@@ -687,8 +685,7 @@ ouro_reply_search:
     call  ouro_text_corpus
     cmpq  $0, ouro_stop_requested(%rip)
     jne   .Lrs_interrupted
-    testq %rax, %rax
-    js    .Lrs_error
+    gas_test_js q, %rax, .Lrs_error
     cmpq  0(%rsp), %rdx
     jne   .Lrs_error
     cmpq  %r14, %rax
@@ -773,8 +770,7 @@ ouro_reply_arch_search:
     call  ouro_mind_enable_dialogue_head
     movl  80(%rsp), %esi
     call  .Lras_train
-    testq %rax, %rax
-    js    .Lras_trial_error
+    gas_test_js q, %rax, .Lras_trial_error
     movq  %rax, 32(%rsp)         # best selection hits
     movq  %rcx, 40(%rsp)         # best matching prefix bytes
     movq  %rdx, 48(%rsp)         # selection row count
@@ -782,8 +778,7 @@ ouro_reply_arch_search:
     movl  $TEXT_REPLY_EVAL, %esi
     movl  $1, %edx
     call  ouro_text_corpus
-    testq %rax, %rax
-    js    .Lras_trial_error
+    gas_test_js q, %rax, .Lras_trial_error
     movq  %rax, 56(%rsp)         # weight-only validation hits
     movq  %rdx, 64(%rsp)         # validation row count
     gas_test_jz q, %r14, .Lras_start_candidates
@@ -875,8 +870,7 @@ ouro_reply_arch_search:
     movq  %rax, ouro_mind_updates(%rip)
     movl  80(%rsp), %esi
     call  .Lras_train
-    testq %rax, %rax
-    js    .Lras_trial_error
+    gas_test_js q, %rax, .Lras_trial_error
     cmpq  48(%rsp), %rdx
     jne   .Lras_trial_error
     cmpq  32(%rsp), %rax
@@ -965,8 +959,7 @@ ouro_reply_arch_search:
     movl  $1, %edx              # dialogue-shaped corpus
     call  ouro_text_corpus
     addq  $8, %rsp
-    testq %rax, %rax
-    js    .Lras_train_done
+    gas_test_js q, %rax, .Lras_train_done
     movq  96(%rsp), %rdi         # caller's selection corpus
     movl  $TEXT_REPLY_EVAL, %esi
     movl  $1, %edx
@@ -1111,8 +1104,7 @@ text_predict:
     gas_save_args r12, r13
     movq  $MIND_RES_TOK, (%rsp)
     leaq  ouro_mind_w_lm(%rip), %r15
-    testq %rdx, %rdx
-    jnz   .Ltp_dialogue
+    gas_test_jnz q, %rdx, .Ltp_dialogue
     call  ouro_mind_predict_text
     jmp   .Ltp_score
 .Ltp_dialogue:
@@ -1202,8 +1194,7 @@ ouro_infill_learn_verified:
     movq  %r12, %rdi
     movq  %rbx, %rsi
     call  text_equal_strings
-    testq %rax, %rax
-    jnz   .Lilv_unchanged
+    gas_test_jnz q, %rax, .Lilv_unchanged
     addq  $INFILL_REPLAY_BYTES, %rbx
     incq  %r14
     jmp   .Lilv_known
@@ -1211,8 +1202,7 @@ ouro_infill_learn_verified:
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jnz   .Lilv_already_correct
+    gas_test_jnz q, %rax, .Lilv_already_correct
     movzbl ouro_mind_dialogue_enabled(%rip), %eax
     movq  %rax, (%rsp)
     movq  ouro_mind_updates(%rip), %rax
@@ -1242,8 +1232,7 @@ ouro_infill_learn_verified:
     movq  %rbx, %rdi
     leaq  MIND_CONTEXT_BYTES(%rbx), %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jnz   .Lilv_guard_next
+    gas_test_jnz q, %rax, .Lilv_guard_next
     movq  %rbx, %rdi
     leaq  MIND_CONTEXT_BYTES(%rbx), %rsi
     call  text_infill_teach_once
@@ -1258,8 +1247,7 @@ ouro_infill_learn_verified:
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  text_infill_exact
-    testq %rax, %rax
-    jnz   .Lilv_commit
+    gas_test_jnz q, %rax, .Lilv_commit
 .Lilv_next_epoch:
     decq  %r15
     jnz   .Lilv_epoch
@@ -1393,16 +1381,14 @@ text_infill_blend:
 text_copy_infill:
     lodsb
     stosb
-    testb %al, %al
-    jnz   text_copy_infill
+    gas_test_jnz b, %al, text_copy_infill
     ret
 
 text_infill_exact:
     gas_push r12
     movq  %rsi, %r12
     call  ouro_mind_infer_scored
-    testq %rax, %rax
-    js    .Ltie_no
+    gas_test_js q, %rax, .Ltie_no
     leaq  ouro_mind_reply_buf(%rip), %rdi
     movq  %r12, %rsi
     call  text_equal_strings
@@ -1420,8 +1406,7 @@ text_equal_strings:
     cmpb  %al, (%rsi,%rcx,1)
     jne   .Ltes_no
     incq  %rcx
-    testb %al, %al
-    jnz   .Ltes_byte
+    gas_test_jnz b, %al, .Ltes_byte
     movl  $1, %eax
     ret
 .Ltes_no:
