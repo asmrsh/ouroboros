@@ -1094,7 +1094,7 @@ text_average_weights:
 ouro_text_feed:
     cmpq  $2, %rsi
     jne   ouro_mind_trial_step
-    pushq %r12
+    gas_push r12
     movq  text_cursor(%rip), %rax
     movq  %rax, %r12
     imulq $TEXT_RECORD, %r12
@@ -1116,7 +1116,7 @@ ouro_text_feed:
     leaq  ouro_mind_hidden(%rip), %rsi
     movl  $MIND_HID, %ecx
     rep movsl
-    popq  %r12
+    gas_pop r12
     ret
 
 # rdi=target, rsi=mode, rdx=dialogue. Score before any parameter update.
@@ -1419,7 +1419,7 @@ text_copy_infill:
     ret
 
 text_infill_exact:
-    pushq %r12
+    gas_push r12
     movq  %rsi, %r12
     call  ouro_mind_infer_scored
     testq %rax, %rax
@@ -1427,11 +1427,11 @@ text_infill_exact:
     leaq  ouro_mind_reply_buf(%rip), %rdi
     movq  %r12, %rsi
     call  text_equal_strings
-    popq  %r12
+    gas_pop r12
     ret
 .Ltie_no:
     xorl  %eax, %eax
-    popq  %r12
+    gas_pop r12
     ret
 
 text_equal_strings:

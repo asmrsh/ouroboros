@@ -149,7 +149,7 @@ or_app_cstr:
 
 # or_app_u64(rdi=dst, rsi=val) -> rax = updated dst
 or_app_u64:
-    pushq %rdi
+    gas_push rdi
     subq  $32, %rsp
     movq  %rsi, %rdi
     movq  %rsp, %rsi
@@ -437,7 +437,7 @@ or_read_request:
     ret
 
 or_select_stream:
-    pushq %r12
+    gas_push r12
     movq $0, ou_http_stream(%rip)
     movq ou_http_json(%rip), %rdi
     movq ou_http_json_len(%rip), %rsi
@@ -462,12 +462,12 @@ or_select_stream:
 .Lossel_on:
     movq $1, ou_http_stream(%rip)
 .Lossel_done:
-    popq %r12
+    gas_pop r12
     ret
 
 # Return zero for the default, a bounded positive step limit, or -1.
 or_reply_limit:
-    pushq %r12
+    gas_push r12
     movq ou_http_json(%rip), %rdi
     movq ou_http_json_len(%rip), %rsi
     addq %rdi, %rsi
@@ -507,7 +507,7 @@ or_reply_limit:
 .Lorl_invalid:
     movq $-1, %rax
 .Lorl_done:
-    popq %r12
+    gas_pop r12
     ret
 
 # Map Ouroboros commands and model output to a generic response descriptor.

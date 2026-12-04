@@ -800,7 +800,7 @@ ouro_mind_step_compiled:
 
 # Keep the scalar path on CPUs or operating systems without usable YMM state.
 mind_detect_avx2:
-    pushq %rbx
+    gas_push rbx
     xorl  %eax, %eax
     cpuid
     cmpl  $7, %eax
@@ -821,7 +821,7 @@ mind_detect_avx2:
     testl $32, %ebx
     setnz ou_mind_avx2(%rip)
 .Lmda_done:
-    popq  %rbx
+    gas_pop rbx
     ret
 
 # rdi=hidden vector, rsi=row-major weights, rdx=rows, rcx=columns, r8=result.
@@ -1314,7 +1314,7 @@ ouro_mind_extract_nums:
 # Also populates ou_mind_fb_vec[0..7] so the model perceives tool execution!
 # =============================================================================
 ouro_mind_exec_tool:
-    pushq %rbx
+    gas_push rbx
     subq  $MIND_TOOL_BASE, %rdi # 0..5
     movq  %rdi, ouro_mind_last_tool_id(%rip)
     movq  ou_mind_arg0(%rip), %rax
@@ -1393,7 +1393,7 @@ ouro_mind_exec_tool:
     movl  $-32, 24(%rcx)
     movl  $48, 28(%rcx)
 
-    popq  %rbx
+    gas_pop rbx
     ret
 
 # =============================================================================
@@ -1574,14 +1574,14 @@ ouro_mind_predict_text:
 
 # Append u64 decimal to rdi -> returns updated rdi in rax
 ouro_mind_app_u64:
-    pushq %rbx
+    gas_push rbx
     movq  %rdi, %r8
     movq  %rsi, %rax
     testq %rax, %rax
     jnz   .Lmau_c
     movb  $'0', (%r8)
     leaq  1(%r8), %rax
-    popq  %rbx
+    gas_pop rbx
     ret
 .Lmau_c:
     leaq  ou_mind_num_tmp(%rip), %r9
@@ -1606,7 +1606,7 @@ ouro_mind_app_u64:
     jmp   .Lmau_rev
 .Lmau_d:
     leaq  (%r8,%r10,1), %rax
-    popq  %rbx
+    gas_pop rbx
     ret
 
 # =============================================================================

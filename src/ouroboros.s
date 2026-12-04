@@ -474,10 +474,10 @@ ouro_write:
 
 .globl ouro_print
 ouro_print:
-    pushq %rdi
+    gas_push rdi
     call  mem_strlen
     movq  %rax, %rdx
-    popq  %rsi
+    gas_pop rsi
     movq  $1, %rdi
     jmp   ouro_write
 
@@ -493,7 +493,7 @@ ouro_print_u64:
     jmp   ouro_write
 
 ouro_print_hex8:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     leaq  ou_num_buf(%rip), %rsi
     leaq  ou_hex(%rip), %r8
@@ -509,7 +509,7 @@ ouro_print_hex8:
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
-    popq  %r12
+    gas_pop r12
     ret
 
 ouro_now_ms:
@@ -571,15 +571,15 @@ ouro_copy_genome:
 
 # ouro_nn_init() — small zero-mean random init in [-16, +15]
 ouro_nn_init:
-    pushq %r12
+    gas_push r12
     xorq  %r12, %r12
     leaq  ou_nn_w1(%rip), %rdi
 .Lnni_w1:
     cmpq  $128, %r12
     jae   .Lnni_w2_init
-    pushq %rdi
+    gas_push rdi
     call  ouro_rand
-    popq  %rdi
+    gas_pop rdi
     andl  $31, %eax
     subl  $16, %eax
     movl  %eax, (%rdi,%r12,4)
@@ -591,16 +591,16 @@ ouro_nn_init:
 .Lnni_w2:
     cmpq  $256, %r12
     jae   .Lnni_done
-    pushq %rdi
+    gas_push rdi
     call  ouro_rand
-    popq  %rdi
+    gas_pop rdi
     andl  $31, %eax
     subl  $16, %eax
     movl  %eax, (%rdi,%r12,4)
     incq  %r12
     jmp   .Lnni_w2
 .Lnni_done:
-    popq  %r12
+    gas_pop r12
     ret
 
 # ouro_nn_extract_features(rdi=targets_arr) -> populates ou_nn_feat[0..7]
@@ -769,7 +769,7 @@ ouro_nn_forward:
 
 # ouro_nn_sample_op() -> rax = opcode (0..15) sampled from ou_nn_probs[]
 ouro_nn_sample_op:
-    pushq %r12
+    gas_push r12
     leaq  ou_nn_probs(%rip), %r12
     xorq  %rcx, %rcx
     xorq  %rdx, %rdx            # total weight
@@ -783,9 +783,9 @@ ouro_nn_sample_op:
 .Lnns_draw:
     testq %rdx, %rdx
     jz    .Lnns_fb
-    pushq %rdx
+    gas_push rdx
     call  ouro_rand
-    popq  %rcx
+    gas_pop rcx
     xorq  %rdx, %rdx
     divq  %rcx                  # rdx = r in [0, total)
     xorq  %rcx, %rcx
@@ -801,11 +801,11 @@ ouro_nn_sample_op:
     jmp   .Lnns_pick
 .Lnns_hit:
     movq  %rcx, %rax
-    popq  %r12
+    gas_pop r12
     ret
 .Lnns_fb:
     movq  $1, %rax
-    popq  %r12
+    gas_pop r12
     ret
 
 # ouro_nn_update(rdi=winning_genome) — Online REINFORCE policy gradient update on W2 & W1
@@ -1019,9 +1019,9 @@ ouro_mutate_genome:
 
     testq %r15, %r15
     jz    .Lomg_unif
-    pushq %rcx
+    gas_push rcx
     call  ouro_nn_sample_op
-    popq  %rcx
+    gas_pop rcx
     movq  %rax, %r9
     jmp   .Lomg_op_ok
 
@@ -1089,7 +1089,7 @@ ouro_mutate_genome:
 # x86_64 concept machine code from ou_archive_fns[]!
 # =============================================================================
 ouro_vm_exec:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14
     subq  $32, %rsp             # [rsp..31] = vm_r[0..3], 16-byte aligned!
@@ -1344,7 +1344,7 @@ ouro_emit_rr:
 .globl ouro_jit_compile
 .globl ouro_jit_compile
 ouro_jit_compile:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp             # [0]=dst_enc, [8]=src_enc, [16]=imm8
@@ -1538,7 +1538,7 @@ ouro_jit_compile:
     movq  $4, %rcx
     subq  %rax, %rcx
     shlq  $3, %rcx              # src_disp = (4 - src)*8
-    pushq %rcx                  # [rsp+0] = src_disp
+    gas_push rcx  # [rsp+0] = src_disp
 
     movl  %ebx, %eax
     shrl  $8, %eax
@@ -1546,7 +1546,7 @@ ouro_jit_compile:
     movq  $4, %rcx
     subq  %rax, %rcx
     shlq  $3, %rcx              # dst_disp = (4 - dst)*8
-    pushq %rcx                  # [rsp+0] = dst_disp, [rsp+8] = src_disp
+    gas_push rcx  # [rsp+0] = dst_disp, [rsp+8] = src_disp
 
     # Emit: 50 51 52 56 48 83 EC 08 (push rax,rcx,rdx,rsi; sub $8,%rsp)
     ouro_emit_u8s %r13, 0x50, 0x51, 0x52, 0x56, 0x48, 0x83, 0xEC, 0x08
@@ -1645,7 +1645,7 @@ ouro_print_genome:
 # while staying in the learnable Zone of Proximal Development!
 # =============================================================================
 ouro_propose:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp             # [0]=best_score, [8]=best_sig
@@ -1773,7 +1773,7 @@ ouro_propose:
 # Evolves `ou_solv_best` via (1+256) evolutionary RL to match `ou_prop_targets`.
 # =============================================================================
 ouro_solve:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $16, %rsp
@@ -1875,7 +1875,7 @@ ouro_graph_init:
 
 # ouro_nn_run_compiled(rdi=act_fn, rsi=skip_kind, rdx=l1_sh, rcx=l2_sh, r8=bias_base)
 ouro_nn_run_compiled:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $40, %rsp             # [0]=act_fn, [8]=skip, [16]=l1_sh, [24]=l2_sh, [32]=bias
@@ -3678,7 +3678,7 @@ _start:
     # 1. Proposer invents a novel ZPD challenge
     call  ouro_propose
     pushq %rax                  # zpd_score
-    pushq %rdx                  # sig
+    gas_push rdx  # sig
 
     # 2. Solver attempts to synthesize a program matching Proposer's targets
     call  ouro_solve
@@ -3707,8 +3707,8 @@ _start:
     movq  %r14, %rdi
     call  ouro_print_u64
 
-    popq  %rbx                  # rbx = sig
-    popq  %rax                  # drop zpd_score
+    gas_pop rbx  # rbx = sig
+    gas_pop rax  # drop zpd_score
 
     testq %r13, %r13
     jnz   .Lgen_unsolved
@@ -3719,7 +3719,7 @@ _start:
     testq %rax, %rax
     jz    .Lgen_unsolved
     pushq %rax                  # new jit_buf
-    pushq %rdx                  # new fn_ptr
+    gas_push rdx  # new fn_ptr
 
     # 4. LIVE SELF-MODIFICATION via `hotplug_hook(ouro_active_solver, new_fn)`!
     leaq  ou_hook_slot(%rip), %rdi
@@ -3739,8 +3739,8 @@ _start:
     movq  $0, ou_cur_jit_owned(%rip)
 
 .Lgen_install_hook:
-    popq  %rdx                  # new fn_ptr
-    popq  %rax                  # new jit_buf
+    gas_pop rdx  # new fn_ptr
+    gas_pop rax  # new jit_buf
     movq  %rax, ou_cur_jit(%rip)
     movq  %rdx, ou_cur_fn(%rip)
     movq  $1, ou_cur_jit_owned(%rip)
@@ -3756,11 +3756,11 @@ _start:
 .Lgen_ver_l:
     cmpq  $NUM_PROBES, %rcx
     jae   .Lgen_ver_ok
-    pushq %rcx
+    gas_push rcx
     leaq  ou_probes(%rip), %rax
     movq  (%rax,%rcx,8), %rdi
     call  ouro_active_solver
-    popq  %rcx
+    gas_pop rcx
     leaq  ou_prop_targets(%rip), %rdx
     cmpq  (%rdx,%rcx,8), %rax
     jne   .Lgen_unsolved
