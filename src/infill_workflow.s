@@ -1,3 +1,4 @@
+.include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -427,16 +428,7 @@ infill_escape_value:
 .Lifa_byte:
     lodsb
     gas_test_jz b, %al, .Lifa_value_done
-    cmpb $10, %al
-    je .Lifa_newline
-    cmpb $9, %al
-    je .Lifa_tab
-    cmpb $13, %al
-    je .Lifa_cr
-    cmpb $92, %al
-    je .Lifa_escape
-    cmpb $'"', %al
-    je .Lifa_escape
+    gas_je_cases b, %al, $10, .Lifa_newline, $9, .Lifa_tab, $13, .Lifa_cr, $92, .Lifa_escape, $'"', .Lifa_escape
 .Lifa_write:
     stosb
     jmp .Lifa_byte

@@ -30,6 +30,7 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -660,12 +661,7 @@ ouro_mind_step_compiled:
     movq  16(%rsp), %rax
     cmpq  48(%rsp), %r12
     cmovaeq 56(%rsp), %rax
-    cmpq  $1, %rax
-    je    .Lmsc_res
-    cmpq  $2, %rax
-    je    .Lmsc_gru
-    cmpq  $3, %rax
-    je    .Lmsc_bilin
+    gas_je_cases q, %rax, $1, .Lmsc_res, $2, .Lmsc_gru, $3, .Lmsc_bilin
 
     # 0=VanillaRNN: pre = emb + rec
     addq  %r8, %rbx
@@ -1314,14 +1310,7 @@ ouro_mind_exec_tool:
     movq  %rax, ouro_mind_last_tool_arg1(%rip)
 
     gas_test_jz q, %rdi, .Lmet_jit
-    cmpq  $1, %rdi
-    je    .Lmet_add
-    cmpq  $2, %rdi
-    je    .Lmet_mul
-    cmpq  $3, %rdi
-    je    .Lmet_store
-    cmpq  $4, %rdi
-    je    .Lmet_load
+    gas_je_cases q, %rdi, $1, .Lmet_add, $2, .Lmet_mul, $3, .Lmet_store, $4, .Lmet_load
 
     # 5: TOOL_INTROSPECT -> returns current generation count
     movq  ouro_total_gens(%rip), %rax

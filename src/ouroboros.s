@@ -1,6 +1,7 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_je_cases.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -1116,36 +1117,9 @@ ouro_vm_exec:
     movq  (%rsp,%r8,8), %rax    # a = vm[dst]
     movq  (%rsp,%r9,8), %rbx    # b = vm[src]
 
-    cmpq  $1, %rdx
-    je    .Love_mov
-    cmpq  $2, %rdx
-    je    .Love_xor
-    cmpq  $3, %rdx
-    je    .Love_and
-    cmpq  $4, %rdx
-    je    .Love_or
-    cmpq  $5, %rdx
-    je    .Love_add
-    cmpq  $6, %rdx
-    je    .Love_sub
-    cmpq  $7, %rdx
-    je    .Love_not
-    cmpq  $8, %rdx
-    je    .Love_shl
-    cmpq  $9, %rdx
-    je    .Love_shr
-    cmpq  $10, %rdx
-    je    .Love_xori
-    cmpq  $11, %rdx
-    je    .Love_addi
-    cmpq  $12, %rdx
-    je    .Love_ror
-    cmpq  $13, %rdx
-    je    .Love_mul
-    cmpq  $14, %rdx
-    je    .Love_max
-    cmpq  $15, %rdx
-    je    .Love_call
+    gas_je_cases q, %rdx, $1, .Love_mov, $2, .Love_xor, $3, .Love_and
+    gas_je_cases q, %rdx, $4, .Love_or, $5, .Love_add, $6, .Love_sub, $7, .Love_not, $8, .Love_shl, $9, .Love_shr
+    gas_je_cases q, %rdx, $10, .Love_xori, $11, .Love_addi, $12, .Love_ror, $13, .Love_mul, $14, .Love_max, $15, .Love_call
     jmp   .Love_next
 
 .Love_call:
@@ -1988,14 +1962,7 @@ ouro_act_jit_compile:
     movq  %rax, %r14            # jit_buf
 
     gas_test_jz q, %r12, .Loaj_relu
-    cmpq  $1, %r12
-    je    .Loaj_abs
-    cmpq  $2, %r12
-    je    .Loaj_quad
-    cmpq  $3, %r12
-    je    .Loaj_xor
-    cmpq  $4, %r12
-    je    .Loaj_pop
+    gas_je_cases q, %r12, $1, .Loaj_abs, $2, .Loaj_quad, $3, .Loaj_xor, $4, .Loaj_pop
 
     # act_kind == 5: BasisB — directly invoke dynamically promoted Math Basis primitive!
     movq  ou_basis_cnt(%rip), %rcx
