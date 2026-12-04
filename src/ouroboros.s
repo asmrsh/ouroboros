@@ -481,44 +481,14 @@ ouro_print:
 
 .globl ouro_print_u64
 ouro_print_u64:
-    pushq %rbx
-    movq  %rdi, %rax
-    leaq  ou_num_buf(%rip), %r8
-    testq %rax, %rax
-    jnz   .Lopu_c
-    movb  $'0', (%r8)
-    movq  $1, %rdx
-    jmp   .Lopu_w
-.Lopu_c:
-    xorq  %rcx, %rcx
-    movq  $10, %rbx
-.Lopu_div:
-    xorq  %rdx, %rdx
-    divq  %rbx
-    addb  $'0', %dl
-    movb  %dl, (%r8,%rcx,1)
-    incq  %rcx
-    testq %rax, %rax
-    jnz   .Lopu_div
-    movq  %rcx, %rdx
-    xorq  %r9, %r9
-    leaq  -1(%rcx), %r10
-.Lopu_rev:
-    cmpq  %r10, %r9
-    jae   .Lopu_w
-    movb  (%r8,%r9,1), %bl
-    movb  (%r8,%r10,1), %r11b
-    movb  %r11b, (%r8,%r9,1)
-    movb  %bl, (%r8,%r10,1)
-    incq  %r9
-    decq  %r10
-    jmp   .Lopu_rev
-.Lopu_w:
+    subq  $8, %rsp
+    leaq  ou_num_buf(%rip), %rsi
+    call  mem_u64_to_dec
+    addq  $8, %rsp
+    movq  %rax, %rdx
     movq  $1, %rdi
-    movq  %r8, %rsi
-    call  ouro_write
-    popq  %rbx
-    ret
+    leaq  ou_num_buf(%rip), %rsi
+    jmp   ouro_write
 
 ouro_print_hex8:
     pushq %r12

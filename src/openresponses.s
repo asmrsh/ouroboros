@@ -125,7 +125,6 @@ ou_http_context: .skip MIND_CONTEXT_BYTES
 ou_http_evidence: .skip 512
 ou_http_txt:     .skip HTTP_TRANSFORMER_OUTPUT_MAX
 ou_http_external_args: .skip HTTP_TOOL_ARGS_MAX
-ou_http_num:     .skip 32
 ou_http_reply:   .skip OPENRESPONSES_RESPONSE_SIZE
 .globl ouro_transformer_context_size
 ouro_transformer_context_size: .skip 8
@@ -148,39 +147,17 @@ or_app_cstr:
 
 # or_app_u64(rdi=dst, rsi=val) -> rax = updated dst
 or_app_u64:
-    pushq %rbx
-    movq  %rdi, %r8
-    movq  %rsi, %rax
-    testq %rax, %rax
-    jnz   .Loau_c
-    movb  $'0', (%r8)
-    leaq  1(%r8), %rax
-    popq  %rbx
-    ret
-.Loau_c:
-    leaq  ou_http_num(%rip), %r9
-    xorq  %rcx, %rcx
-    movq  $10, %rbx
-.Loau_div:
-    xorq  %rdx, %rdx
-    divq  %rbx
-    addb  $'0', %dl
-    movb  %dl, (%r9,%rcx,1)
-    incq  %rcx
-    testq %rax, %rax
-    jnz   .Loau_div
-    xorq  %r10, %r10
-.Loau_rev:
-    testq %rcx, %rcx
-    jz    .Loau_d
-    decq  %rcx
-    movzbl (%r9,%rcx,1), %eax
-    movb  %al, (%r8,%r10,1)
-    incq  %r10
-    jmp   .Loau_rev
-.Loau_d:
-    leaq  (%r8,%r10,1), %rax
-    popq  %rbx
+    pushq %rdi
+    subq  $32, %rsp
+    movq  %rsi, %rdi
+    movq  %rsp, %rsi
+    call  mem_u64_to_dec
+    movq  32(%rsp), %rdi
+    movq  %rsp, %rsi
+    movq  %rax, %rcx
+    rep   movsb
+    movq  %rdi, %rax
+    addq  $40, %rsp
     ret
 
 # or_send_all(rdi=socket, rsi=buf, rdx=len)
