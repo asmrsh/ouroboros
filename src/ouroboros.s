@@ -1,6 +1,8 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "asmr-reuse/gas-macros/gas_ascii_len.inc"
 .include "include/ouroboros/mind-state.inc"
 .include "include/ouroboros/jit-emit.inc"
@@ -603,11 +605,7 @@ ouro_nn_init:
 
 # ouro_nn_extract_features(rdi=targets_arr) -> populates ou_nn_feat[0..7]
 ouro_nn_extract_features:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12            # targets[8]
 
     # f[0]: avg popcount across 8 targets; f[3]: odd count*8; f[4]: msb count*8; f[6]: small(<256) count*8
@@ -674,20 +672,12 @@ ouro_nn_extract_features:
     movl  %edx, 20(%rsi)
     movl  $32, 28(%rsi)         # f[7]: bias neuron
 
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ouro_nn_forward() — computes hid[16] = ReLU(feat*W1>>6), logits[16] = hid*W2>>6, probs[16]
 ouro_nn_forward:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     # Layer 1: h[j] = ReLU((sum_{i=0..7} feat[i] * W1[i*16 + j]) >> 6)
     xorq  %r12, %r12            # j = 0..15
@@ -774,11 +764,7 @@ ouro_nn_forward:
     jmp   .Lnnf_o
 
 .Lnnf_done:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ouro_nn_sample_op() -> rax = opcode (0..15) sampled from ou_nn_probs[]
@@ -824,11 +810,7 @@ ouro_nn_sample_op:
 
 # ouro_nn_update(rdi=winning_genome) — Online REINFORCE policy gradient update on W2 & W1
 ouro_nn_update:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12
 
     # Build opcode histogram cnt[0..15] from winning genome
@@ -930,11 +912,7 @@ ouro_nn_update:
 
 .Lnnu_done:
     incq  ou_nn_updates(%rip)
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ouro_nn_wnorm() -> rax = L1 norm of W2 weights (telemetry of policy learning)
@@ -995,9 +973,7 @@ ouro_resolve_call_fn:
 
 # ouro_genome_depth(rdi=genome) -> rax = hierarchical bootstrap depth (1 + max called concept/basis depth)
 ouro_genome_depth:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  $1, %r13              # base depth = 1
     xorq  %r14, %r14
@@ -1024,17 +1000,12 @@ ouro_genome_depth:
     jmp   .Logd_l
 .Logd_d:
     movq  %r13, %rax
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # Mutates 1..n_muts instruction slots (rdx=1 uses Neural Policy Network; rdx=0 uniform exploration)
 ouro_mutate_genome:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r15            # use_nn flag
@@ -1109,10 +1080,7 @@ ouro_mutate_genome:
     decq  %r13
     jmp   .Lomg_l
 .Lomg_d:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # =============================================================================
@@ -1123,10 +1091,7 @@ ouro_mutate_genome:
 ouro_vm_exec:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     subq  $32, %rsp             # [rsp..31] = vm_r[0..3], 16-byte aligned!
 
     movq  %rdi, %r13            # save genome across OP_CALL native calls!
@@ -1262,21 +1227,14 @@ ouro_vm_exec:
 .Love_done:
     movq  0(%rsp), %rax
     addq  $32, %rsp
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
 # ouro_eval_loss(rdi=genome, rsi=targets_arr) -> rax = bitwise Hamming loss (0 = mastery)
 # =============================================================================
 ouro_eval_loss:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12            # genome
     movq  %rsi, %r13            # targets
     xorq  %r14, %r14            # k = 0
@@ -1296,20 +1254,14 @@ ouro_eval_loss:
     jmp   .Loel_l
 .Loel_d:
     movq  %r15, %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # =============================================================================
 # ouro_compute_targets(rdi=genome, rsi=out_targets) -> rax = FNV-1a 64-bit signature
 # =============================================================================
 ouro_compute_targets:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12
     movq  %rsi, %r13
     xorq  %r14, %r14
@@ -1329,10 +1281,7 @@ ouro_compute_targets:
     jmp   .Loct_l
 .Loct_d:
     movq  %r15, %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # Internal: ouro_sig_in_archive(rdi=sig) -> rax = 1 if seen, 0 if novel
@@ -1372,10 +1321,7 @@ ouro_reg_enc:
 # Helper: emit_rr(rdi=jit, rsi=opcode_byte, rdx=dst_enc, rcx=src_enc)
 # Emits: 48 <opcode> <ModRM: 11 | src<<3 | dst>
 ouro_emit_rr:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -1392,10 +1338,7 @@ ouro_emit_rr:
     movq  %r12, %rdi
     call  jit_emit_u8
 
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 .globl ouro_jit_compile
@@ -1403,11 +1346,7 @@ ouro_emit_rr:
 ouro_jit_compile:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp             # [0]=dst_enc, [8]=src_enc, [16]=imm8
 
     movq  %rdi, %r12            # genome
@@ -1661,20 +1600,14 @@ ouro_jit_compile:
     xorq  %rdx, %rdx
 .Lojc_done:
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
 # ouro_print_genome(rdi=genome) — prints non-NOP mnemonics cleanly
 # =============================================================================
 ouro_print_genome:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     xorq  %r13, %r13
 .Lopg_l:
@@ -1703,8 +1636,7 @@ ouro_print_genome:
     incq  %r13
     jmp   .Lopg_l
 .Lopg_d:
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -1715,11 +1647,7 @@ ouro_print_genome:
 ouro_propose:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp             # [0]=best_score, [8]=best_sig
 
     movq  $-1, 0(%rsp)
@@ -1837,12 +1765,7 @@ ouro_propose:
     movq  %rax, %rdx            # sig
     movq  0(%rsp), %rax         # best_zpd_score
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
@@ -1852,11 +1775,7 @@ ouro_propose:
 ouro_solve:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $16, %rsp
 
     # Run LIVE self-modified Neural Computational Graph (`ouro_active_policy` in .text)!
@@ -1933,12 +1852,7 @@ ouro_solve:
     movq  %r12, %rax
     movq  %r13, %rdx
     addq  $16, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
@@ -1963,11 +1877,7 @@ ouro_graph_init:
 ouro_nn_run_compiled:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $40, %rsp             # [0]=act_fn, [8]=skip, [16]=l1_sh, [24]=l2_sh, [32]=bias
 
     movq  %rdi, 0(%rsp)
@@ -2086,20 +1996,13 @@ ouro_nn_run_compiled:
 
 .Lnrc_done:
     addq  $40, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # ouro_act_jit_compile(rdi=act_kind, rsi=basis_slot) -> rax=jit_buf, rdx=fn_ptr
 .globl ouro_act_jit_compile
 ouro_act_jit_compile:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12            # act_kind
     movq  %rsi, %r13            # basis_slot
 
@@ -2181,9 +2084,7 @@ ouro_act_jit_compile:
     jz    .Loaj_free
     movq  %rax, %rdx
     movq  %r14, %rax
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 .Loaj_free:
     movq  %r14, %rdi
@@ -2191,17 +2092,13 @@ ouro_act_jit_compile:
 .Loaj_fail:
     xorq  %rax, %rax
     xorq  %rdx, %rdx
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ouro_policy_jit_compile(rdi=&graph_genome, rsi=act_fn_ptr) -> rax=jit_buf, rdx=fn_ptr
 # Compiles the computational graph configuration into native x86_64 machine code!
 ouro_policy_jit_compile:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12            # graph_genome
     movq  %rsi, %r13            # act_fn_ptr
 
@@ -2254,9 +2151,7 @@ ouro_policy_jit_compile:
     jz    .Lopj_free
     movq  %rax, %rdx
     movq  %r14, %rax
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 .Lopj_free:
     movq  %r14, %rdi
@@ -2264,19 +2159,14 @@ ouro_policy_jit_compile:
 .Lopj_fail:
     xorq  %rax, %rax
     xorq  %rdx, %rdx
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ouro_install_policy_graph(rdi=&graph_genome) -> rax = total JIT bytes (0 on fail)
 # Compiles activation + policy graph to native x86_64, hotplugs `ouro_active_policy`
 # in `.text`, and frees previous policy/act JIT pages (strictly bounded memory!).
 ouro_install_policy_graph:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq  $24, %rsp             # [0]=new_act_jit, [8]=new_pol_jit, [16]=new_pol_fn
     movq  %rdi, %r12
 
@@ -2338,10 +2228,7 @@ ouro_install_policy_graph:
     call  jit_pos
     addq  %r14, %rax
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 .Loipg_fail_act:
@@ -2350,19 +2237,12 @@ ouro_install_policy_graph:
 .Loipg_fail:
     xorq  %rax, %rax
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # ouro_eval_graph_score(rdi=&graph_genome) -> rax = average policy alignment score on recent archive
 ouro_eval_graph_score:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp             # [0]=tmp_act_jit, [8]=tmp_act_fn, [16]=score
     movq  %rdi, %r12
     movq  $0, 16(%rsp)
@@ -2452,20 +2332,12 @@ ouro_eval_graph_score:
 .Loegs_done:
     movq  16(%rsp), %rax
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ouro_evolve_graph() — Meta-evolves the neural computational graph & hotplugs `.text`!
 ouro_evolve_graph:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     cmpq  $2, ou_archive_cnt(%rip)
     jb    .Loeg_done
@@ -2627,11 +2499,7 @@ ouro_evolve_graph:
     call  ouro_print
 
 .Loeg_done:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # =============================================================================
@@ -2640,9 +2508,7 @@ ouro_evolve_graph:
 # Math Basis primitive B0..B3! Zero extra memory (reuses Archive JIT page).
 # =============================================================================
 ouro_basis_promote:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12            # genome
     movq  %rsi, %r13            # fn_ptr
     movq  %rdx, %r14            # depth
@@ -2685,9 +2551,7 @@ ouro_basis_promote:
     leaq  ou_basis_p4(%rip), %rdi
     call  ouro_print
 
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # =============================================================================
@@ -2760,10 +2624,7 @@ ouro_install_signals:
 
 # ouro_state_save() — Write and sync a same-directory temporary file, then rename.
 ouro_state_save:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
     testq %r12, %r12
@@ -2926,20 +2787,14 @@ ouro_state_save:
     xorl  %eax, %eax
 .Loss_return:
     addq  $8, %rsp
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # ouro_state_load() -> rax = 1 if resumed, 0 if missing, -1 if invalid
 # Loads snapshot and rebuilds all native JIT Archive concepts, Math Basis primitives,
 # and hotplugs both `ouro_active_policy` and `ouro_active_solver`!
 ouro_state_load:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     subq  $8, %rsp
     movq  ou_state_path(%rip), %r12
     testq %r12, %r12
@@ -3208,10 +3063,7 @@ ouro_state_load:
     xorq  %rax, %rax
 .Losl_done:
     addq  $8, %rsp
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # ouro_maybe_save() — checkpoint when the configured interval has elapsed
@@ -3233,8 +3085,7 @@ ouro_maybe_save:
 
 # rdi=label, rax=correct, rdx=total
 ouro_print_text_score:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $8, %rsp
     movq  %rax, %r12
     movq  %rdx, %r13
@@ -3248,8 +3099,7 @@ ouro_print_text_score:
     leaq  ou_nl(%rip), %rdi
     call  ouro_print
     addq  $8, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================

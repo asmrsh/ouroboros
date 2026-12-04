@@ -1,4 +1,6 @@
 # Streaming character pretraining for the native recurrent model.
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 
 .equ TEXT_READ,      0
@@ -155,12 +157,7 @@ ouro_text_corpus:
     syscall
     testq %rax, %rax
     js    .Ltc_open_error
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, rbx, r12, r13, r14, r15
     subq  $24, %rsp
     movq  %rax, %r12
     movq  %r8, %r13
@@ -554,12 +551,7 @@ ouro_text_corpus:
     movq  %r15, %rdx
     movq  text_reply_prefix(%rip), %rcx
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 .Ltc_unsupported:
     movq  $-2, %rax
@@ -586,9 +578,7 @@ text_compare_reply_byte:
 # rdi=1024-byte destination, rsi=prefix, rdx=suffix. Return size or -1.
 .globl ouro_infill_prompt
 ouro_infill_prompt:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rsi, %r12
     movq  %rdx, %r13
     movq  %rdi, %r14
@@ -615,9 +605,7 @@ ouro_infill_prompt:
 .Ltif_error:
     movq  $-1, %rax
 .Ltif_done:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 text_infill_append:
@@ -639,11 +627,7 @@ text_infill_append:
 # Return rax=exact matches, rdx=rows, rcx=matched prefix bytes, r8=accepted trials.
 .globl ouro_reply_search
 ouro_reply_search:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $48, %rsp
     movq  %rdi, %r12
     movq  %rsi, %r13
@@ -743,11 +727,7 @@ ouro_reply_search:
     movq  $-1, %rax
 .Lrs_return:
     addq  $48, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=train TSV, rsi=validation TSV, edx=training mode (1 readout, 2 core),
@@ -761,11 +741,7 @@ ouro_reply_arch_search:
     leal  -1(%rdx), %eax
     cmpl  $1, %eax
     ja    .Lras_bad_mode
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $96, %rsp
     movq  %rdi, %r12
     movq  %rsi, %r13
@@ -989,11 +965,7 @@ ouro_reply_arch_search:
     movq  56(%rsp), %rcx
     movq  64(%rsp), %rdx
     addq  $96, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 .Lras_bad_mode:
     movq  $-1, %rax
@@ -1149,10 +1121,7 @@ ouro_text_feed:
 
 # rdi=target, rsi=mode, rdx=dialogue. Score before any parameter update.
 text_predict:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq  $8, %rsp
     movq  %rdi, %r12
     movq  %rsi, %r13
@@ -1207,10 +1176,7 @@ text_predict:
     jmp   .Ltp_count
 .Ltp_return:
     addq  $8, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # rdi=guard TSV path. Load the baseline's successful examples before serving.
@@ -1242,11 +1208,7 @@ ouro_infill_load_guard:
 # readout. Rehearse recent spans and keep an update only if all decode exactly.
 .globl ouro_infill_learn_verified
 ouro_infill_learn_verified:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $32, %rsp
     movq  %rdi, %r12
     movq  %rsi, %r13
@@ -1424,11 +1386,7 @@ ouro_infill_learn_verified:
     xorl  %eax, %eax
 .Lilv_return:
     addq  $32, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # edi=eighths of the trial delta to keep, rsi=original effective output layer.
@@ -1493,8 +1451,7 @@ text_equal_strings:
 
 # Teacher forcing preserves the same prefix and decoder transitions as infill.
 text_infill_teach_once:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $8, %rsp
     movq  %rsi, %r12
     movl  $1, %esi
@@ -1522,8 +1479,7 @@ text_infill_teach_once:
     movl  $1, %edx
     call  text_predict
     addq  $8, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # rdi=target, rsi=top token, rdx=number of classes. Store y-p in Q12.
@@ -1572,11 +1528,7 @@ text_softmax_error:
 
 # Update the selected readout and carry each weight's fractional SGD step.
 text_softmax_readout:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12
     leaq  text_head_fraction(%rip), %r13
     leaq  ouro_mind_dialogue_weights(%rip), %rax
@@ -1629,18 +1581,13 @@ text_softmax_readout:
     incq  %rbx
     cmpq  $(MIND_HID+1), %rbx
     jb    .Ltsr_row
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Flat text starts with BOS. Dialogue starts with the first prompt token as
 # in the native server. rdi=mode, rsi=dialogue flag.
 text_start_line:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $8, %rsp
     movq  %rdi, %r12
     movq  %rsi, %r13
@@ -1654,8 +1601,7 @@ text_start_line:
     xorl  %edi, %edi
     testq %r13, %r13
     leaq  8(%rsp), %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     jnz   .Ltsl_return
     jmp   ouro_text_feed
 .Ltsl_return:
@@ -1665,12 +1611,7 @@ text_start_line:
 # Quantize the SGD steps separately from propagation. W_rec stays fixed until
 # all recorded gradients for this prediction have been accumulated.
 text_backprop:
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, rbx, r12, r13, r14, r15
     movq  %rdx, %r8
     leaq  text_gradient(%rip), %r9
     xorl  %ecx, %ecx
@@ -1837,12 +1778,7 @@ text_backprop:
     incq  %rcx
     cmpq  $(MIND_HID*MIND_HID), %rcx
     jb    .Ltb_update_rec
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 .section .note.GNU-stack,"",@progbits

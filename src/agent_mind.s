@@ -30,6 +30,8 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 .include "include/ouroboros/jit-emit.inc"
 .ifndef OURO_FORCE_SCALAR
@@ -439,9 +441,7 @@ ouro_tok_to_char:
 # =============================================================================
 .globl ouro_mind_init
 ouro_mind_init:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
 .if !OURO_FORCE_SCALAR
     call mind_detect_avx2
 .endif
@@ -533,9 +533,7 @@ ouro_mind_init:
     movq  $0, ou_mind_act_jit_active(%rip)
     movq  $0, ou_mind_act_fn_ptr(%rip)
 
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # =============================================================================
@@ -545,12 +543,7 @@ ouro_mind_init:
 # =============================================================================
 .globl ouro_mind_step_compiled
 ouro_mind_step_compiled:
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, rbx, r12, r13, r14, r15
     subq  $64, %rsp
     # [0]=tok_id, [8]=act_kind, [16]=rec_kind, [24]=norm_shift, [32]=ctx_mix, [40]=act_fn_ptr
     movq  %rdi, 0(%rsp)
@@ -802,12 +795,7 @@ ouro_mind_step_compiled:
 
 .Lmsc_done:
     addq  $64, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # Keep the scalar path on CPUs or operating systems without usable YMM state.
@@ -893,11 +881,7 @@ ouro_mind_compute_dialogue_logits:
 # rdi=readout matrix followed by its bias
 .globl ouro_mind_logits_at
 ouro_mind_logits_at:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     leaq  ou_mind_h(%rip), %r14
     movq  %rdi, %r15
@@ -956,11 +940,7 @@ ouro_mind_logits_at:
 
 .Lmcl_done:
     movq  %r8, %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ouro_mind_state_store(rdi=checkpoint tail)
@@ -1147,8 +1127,7 @@ ouro_mind_install_dialogue_head:
 # ouro_mind_load_language(rdi=path) -> rax = 0 on success, -1 on failure
 .globl ouro_mind_load_language
 ouro_mind_load_language:
-    pushq %rbx
-    pushq %r12
+    gas_push rbx, r12
     subq  $(LANG_ARCH_BYTES + 8), %rsp
 
     xorl  %esi, %esi             # O_RDONLY
@@ -1243,16 +1222,13 @@ ouro_mind_load_language:
     movq  $-1, %rax
 .Llang_load_done:
     addq  $(LANG_ARCH_BYTES + 8), %rsp
-    popq  %r12
-    popq  %rbx
+    gas_pop r12, rbx
     ret
 
 # ouro_mind_complete_language(rdi=prefix) -> rax = NUL-terminated suffix
 .globl ouro_mind_complete_language
 ouro_mind_complete_language:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  %rdi, %r12
     call  ouro_mind_reset_state
     xorl  %edi, %edi             # sentence boundary token
@@ -1286,9 +1262,7 @@ ouro_mind_complete_language:
 .Llang_done:
     movb  $0, (%r12)
     leaq  ouro_mind_reply_buf(%rip), %rax
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # =============================================================================
@@ -1456,10 +1430,7 @@ ouro_mind_reset_state:
 # =============================================================================
 .globl ouro_mind_encode_prompt
 ouro_mind_encode_prompt:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq  $8, %rsp
     movq  %rdi, %r12            # cstr
     movq  %rsi, %r13            # Encoder transition mode
@@ -1576,10 +1547,7 @@ ouro_mind_encode_prompt:
     jb    .Lmep_user_residual
 .Lmep_return:
     addq  $8, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # ouro_mind_predict_text() -> rax = highest scoring text token or EOS
@@ -1690,11 +1658,7 @@ ouro_mind_infer_context:
     xorl  %r9d, %r9d
     xorl  %r11d, %r11d
 .Lmi_decode_reply:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     subq  $48, %rsp
     movq  %r10, 32(%rsp)
@@ -1863,11 +1827,7 @@ ouro_mind_infer_context:
 .Lmi_return:
 
     addq  $48, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Select a ranked token from the current text logits. Equal logits retain
@@ -2303,8 +2263,7 @@ mind_utf8_scalar:
 .endif
 
 ouro_mind_score_tool_actions:
-    pushq %rbx
-    pushq %r12
+    gas_push rbx, r12
     leaq  ou_mind_h(%rip), %r8
     leaq  ou_mind_read_weights(%rip), %r9
     leaq  ou_mind_tool_lex(%rip), %rbx
@@ -2366,16 +2325,14 @@ ouro_mind_score_tool_actions:
     jbe   .Lmsr_action
 .Lmsr_result:
     movq  %rdi, %rax
-    popq  %r12
-    popq  %rbx
+    gas_pop r12, rbx
     ret
 
 # ouro_mind_teach_read(rdi=control prompt, rsi=target action)
 # Update only the tool selector, using the current language model as a feature encoder.
 .globl ouro_mind_teach_read
 ouro_mind_teach_read:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $8, %rsp
     movq  %rsi, %r12
     cmpl  $0, ou_mind_read_weights+(MIND_HID+1)*4(%rip)
@@ -2411,8 +2368,7 @@ ouro_mind_teach_read:
     call  ouro_mind_update_tool_head
 .Lmtr_done:
     addq  $8, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 ouro_mind_update_tool_head:
@@ -2497,11 +2453,7 @@ ouro_mind_update_tool_head:
 # Online teacher-forced perceptron updates to the text readout and its bias.
 # =============================================================================
 ouro_mind_learn_pair:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $32, %rsp
     movq  %rdi, 0(%rsp)         # prompt
     movq  %rsi, 8(%rsp)         # target_toks
@@ -2554,18 +2506,13 @@ ouro_mind_learn_pair:
 .Lmlp_done:
     movq  16(%rsp), %rax
     addq  $32, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=target token, rsi=predicted token, rdx=readout matrix followed by bias
 .globl ouro_mind_update_readout_at
 ouro_mind_update_readout_at:
-    pushq %r14
-    pushq %r15
+    gas_push r14, r15
     movq  %rdi, %r14
     movq  %rsi, %r15
     # Exact Perceptron / Online SGD update on W_lm & b_lm:
@@ -2631,8 +2578,7 @@ ouro_mind_update_readout_at:
     movl  %eax, (%rdi,%r15,4)
 
     incq  ouro_mind_updates(%rip)
-    popq  %r15
-    popq  %r14
+    gas_pop r15, r14
     ret
 
 # =============================================================================
@@ -2641,9 +2587,7 @@ ouro_mind_update_readout_at:
 # =============================================================================
 .globl ouro_mind_train_epoch
 ouro_mind_train_epoch:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     xorq  %r12, %r12            # task idx
     xorq  %r13, %r13            # total hits
     xorq  %r14, %r14            # total tokens
@@ -2675,9 +2619,7 @@ ouro_mind_train_epoch:
     xorq  %rdx, %rdx
     divq  %r14
     movq  %rax, ouro_mind_accuracy(%rip)
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # =============================================================================
@@ -2687,8 +2629,7 @@ ouro_mind_train_epoch:
 # =============================================================================
 .globl ouro_mind_teach_str
 ouro_mind_teach_str:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $32, %rsp             # [0..15]=tok_seq
     movq  %rdi, %r12            # prompt
     xorq  %rcx, %rcx
@@ -2713,11 +2654,9 @@ ouro_mind_teach_str:
     incq  %rcx
     jmp   .Lmts_cv
 .Lmts_char:
-    pushq %rcx
-    pushq %rsi
+    gas_push rcx, rsi
     call  ouro_char_to_tok
-    popq  %rsi
-    popq  %rcx
+    gas_pop rsi, rcx
     movb  %al, (%rsp,%rcx,1)
     incq  %rsi
     incq  %rcx
@@ -2737,8 +2676,7 @@ ouro_mind_teach_str:
 
 .Lmts_done:
     addq  $32, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -2746,11 +2684,7 @@ ouro_mind_teach_str:
 # Evaluates a candidate Mind Architecture Genome across all 8 speech+tool tasks.
 # =============================================================================
 ouro_mind_eval_arch:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     # Copy genome to ou_mind_arch_cand
     movq  (%rdi), %rax
     movq  %rax, ou_mind_arch_cand(%rip)
@@ -2815,11 +2749,7 @@ ouro_mind_eval_arch:
 .Lmea_score:
     movq  %r13, %rdi
     call  ouro_mdl_score
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # =============================================================================
@@ -2849,10 +2779,7 @@ ouro_mdl_score:
 # =============================================================================
 .globl ouro_mind_install_arch
 ouro_mind_install_arch:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq  $8, %rsp
 
     # 1. JIT-compile native activation function via existing ouro_act_jit_compile
@@ -2953,10 +2880,7 @@ ouro_mind_install_arch:
     xorq  %rax, %rax
 .Lmia_ret:
     addq  $8, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # =============================================================================
@@ -2966,9 +2890,7 @@ ouro_mind_install_arch:
 # =============================================================================
 .globl ouro_mind_propose_arch
 ouro_mind_propose_arch:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     subq  $16, %rsp
     movq  %rdi, %r12
     movq  $0, (%rsp)
@@ -3009,16 +2931,13 @@ ouro_mind_propose_arch:
     movb  %dl, MIND_PROMPT_MODE_OFFSET(%rsp)
     movq  (%rsp), %rax
     addq  $16, %rsp
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ouro_evolve_mind_arch() -> rax = 1 if a proposed architecture was installed
 .globl ouro_evolve_mind_arch
 ouro_evolve_mind_arch:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $24, %rsp             # [0]=best candidate, [8]=baseline score, [16]=active genome
     leaq  ouro_mind_arch_genome(%rip), %rdi
     call  ouro_mind_eval_arch
@@ -3065,8 +2984,7 @@ ouro_evolve_mind_arch:
     xorq  %rax, %rax
 .Lema_ret:
     addq  $24, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -3115,8 +3033,7 @@ md_nl:  .asciz "\n"
 .section .text
 .globl ouro_mind_print_demo
 ouro_mind_print_demo:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12            # label
 
     leaq  md_p1(%rip), %rdi
@@ -3222,8 +3139,7 @@ ouro_mind_print_demo:
 .Lmpd_done:
     leaq  md_nl(%rip), %rdi
     call  ouro_print
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -3259,12 +3175,7 @@ oq_msg3: .asciz ")\n"
 .section .text
 .globl ouro_quine_align_step
 ouro_quine_align_step:
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, rbx, r12, r13, r14, r15
     subq  $40, %rsp
     # [0]=self_data, [8]=self_len, [16]=re_jit, [24]=re_data, [32]=re_len
 
@@ -3450,10 +3361,5 @@ ouro_quine_align_step:
 
 .Loqa_done:
     addq  $40, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret

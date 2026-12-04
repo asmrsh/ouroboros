@@ -1,3 +1,5 @@
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 
 .section .rodata
@@ -65,11 +67,7 @@ ouro_infill_request:
 .Lir_setup:
     testq %r9, %r9
     jz .Lir_error
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq $64, %rsp
     movq %rdi, %r12
     movq %rsi, %r13
@@ -333,11 +331,7 @@ ouro_infill_request:
     movq $-1, %rax
 .Lir_return:
     addq $64, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 .Lir_other:
     movq $-2, %rax
@@ -362,8 +356,7 @@ infill_separator:
 
 # rdi=JSON key, rsi=expected string, rdx=end of decoded arguments object.
 infill_verify_field:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq $8, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
@@ -396,8 +389,7 @@ infill_verify_field:
     xorl %eax, %eax
 .Liv_done:
     addq $8, %rsp
-    popq %r13
-    popq %r12
+    gas_pop r13, r12
     ret
 
 infill_span_length:
@@ -412,11 +404,7 @@ infill_span_length:
 
 # rdi=destination, rsi=fragment, rdx=optional path, rcx=prefix, r8=suffix.
 infill_fragment_args:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq %rdi, %rbx
     movq %rsi, %r12
     movq %rdx, %r13
@@ -448,11 +436,7 @@ infill_fragment_args:
     movw $0x7d22, (%rdi)
     leaq 2(%rdi), %rax
     subq %rbx, %rax
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 infill_escape_value:

@@ -1,4 +1,6 @@
 # Native read-only external tool path. Codex owns command execution.
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 
 .section .rodata
@@ -142,10 +144,7 @@ et_has_exec:
 .Leth_tool:
     leaq et_function(%rip), %rcx
 .Leth_typed_tool:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $24, %rsp
     movq %rsi, %r12
     movq %rdi, %r13
@@ -204,10 +203,7 @@ et_has_exec:
     xorl %eax, %eax
 .Leth_return:
     addq $24, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # rdi=body, rsi=length. Recheck that the client offers exec on a follow-up.
@@ -246,9 +242,7 @@ ouro_infill_apply_available:
 # Return the argument JSON length for a selected read-only action, otherwise zero.
 .globl ouro_external_read_args
 ouro_external_read_args:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     subq $544, %rsp
     movq %rdx, %r12
     movq %rcx, %r13
@@ -295,9 +289,7 @@ ouro_external_read_args:
     xorl %eax, %eax
 .Leta_return:
     addq $544, %rsp
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r14, r13, r12
     ret
 
 # rdi=prompt -> rax=quoted path, rdx=length, rcx=after closing quote.
@@ -469,9 +461,7 @@ et_format_args:
 
 # rdi=one clause, rsi=args buffer. Compile one model-selected action.
 et_compile_clause:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     subq $544, %rsp
     movq %rdi, %r12
     movq %rsi, %r13
@@ -508,18 +498,12 @@ et_compile_clause:
     xorl %eax, %eax
 .Letcc_return:
     addq $544, %rsp
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r14, r13, r12
     ret
 
 # rdi=user text, rsi=first args, rdx=second args. Return both lengths or zero.
 et_compile_plan:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq $512, %rsp
     movq %rdi, %r12
     movq %rsi, %r13
@@ -559,18 +543,12 @@ et_compile_plan:
     xorl %edx, %edx
 .Letcp_return:
     addq $512, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=expected args, rsi=length, rdx=call object, rcx=end. Compare decoded JSON.
 et_match_call_args:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     subq $256, %rsp
     movq %rdi, %r12
     movq %rsi, %r13
@@ -601,20 +579,14 @@ et_match_call_args:
     xorl %eax, %eax
 .Letma_return:
     addq $256, %rsp
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r14, r13, r12
     ret
 
 # rdi=user prompt, rsi=stdout, rdx=matched call object, rcx=its end,
 # r8=256-byte args buffer. Only continue from the exact listing we requested.
 .globl ouro_external_followup_args
 ouro_external_followup_args:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq $1056, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
@@ -713,11 +685,7 @@ ouro_external_followup_args:
     xorl %eax, %eax
 .Letf_done:
     addq $1056, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=body, rsi=length, rdx=prompt, rcx=512-byte response, r8=256-byte args.
@@ -725,11 +693,7 @@ ouro_external_followup_args:
 # Otherwise rax is the byte count and rdx is 1 for args or 0 for a reply.
 .globl ouro_external_plan_exchange
 ouro_external_plan_exchange:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq $1632, %rsp
     # Args at 0/256, decoded stdout at 512/1024, four item spans at 1536.
     movq %rdi, %r12
@@ -868,20 +832,12 @@ ouro_external_plan_exchange:
     movq $-22, %rax
 .Letpe_done:
     addq $1632, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=body, rsi=end, rdx=four item spans. Count items after the latest user.
 et_plan_turn_items:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq $16, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
@@ -938,17 +894,12 @@ et_plan_turn_items:
     movq $-1, %rax
 .Letpti_return:
     addq $16, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # rdi=four item spans, of which index 0 and 2 are the two verified calls.
 et_plan_distinct_ids:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq $264, %rsp
     movq %rdi, %r12
     movq (%r12), %rdi
@@ -980,14 +931,12 @@ et_plan_distinct_ids:
     xorl %eax, %eax
 .Letpid_done:
     addq $264, %rsp
-    popq %r13
-    popq %r12
+    gas_pop r13, r12
     ret
 
 # rdi=call, rsi=end, rdx=128-byte buffer. Return decoded ID bytes or -1.
 et_decode_call_id:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq $8, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
@@ -1005,8 +954,7 @@ et_decode_call_id:
     movq $-1, %rax
 .Letdci_return:
     addq $8, %rsp
-    popq %r13
-    popq %r12
+    gas_pop r13, r12
     ret
 
 # Feed one already bounded pair to the common receipt decoder.
@@ -1022,10 +970,7 @@ et_read_pair:
 ouro_external_patch_pair:
     movl $4, %r10d
 .Letr_pair_setup:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $104, %rsp
     movq %rdi, 0(%rsp)
     movq %rsi, 8(%rsp)
@@ -1062,10 +1007,7 @@ ouro_infill_apply_result:
 ouro_external_prior_result:
     movl $1, %r8d
 et_select_result:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $104, %rsp
     movq $0, 40(%rsp)
     movq %r8, 48(%rsp)
@@ -1283,10 +1225,7 @@ et_select_result:
     movq $-22, %rax
 .Letr_return:
     addq $104, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # Scan only the execution header. Stdout cannot manufacture a success marker.
@@ -1388,10 +1327,7 @@ et_header_matches:
 # Format a bounded transcript. Returns zero when the current text should be used alone.
 .globl ouro_dialogue_prompt
 ouro_dialogue_prompt:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $552, %rsp
     leaq (%rdi,%rsi), %r12
     movq %rdx, %r13
@@ -1548,10 +1484,7 @@ ouro_dialogue_prompt:
     subq %r14, %rax
 .Letd_return:
     addq $552, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # Find one quoted span in the most recent eligible historical user message.
@@ -1607,10 +1540,7 @@ ouro_dialogue_span:
 
 # Find a text part of the expected message type. rdi=cursor, rsi=end, rdx=type.
 et_dialogue_part:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $8, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
@@ -1647,10 +1577,7 @@ et_dialogue_part:
     xorl %eax, %eax
 .Letp_return:
     addq $8, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 .section .note.GNU-stack,"",@progbits

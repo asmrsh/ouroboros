@@ -1,3 +1,5 @@
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 
 .equ INFILL_FORK_STEPS, 32
@@ -12,11 +14,7 @@ ouro_infill_candidates:
     jz    .Lic_invalid
     cmpq  $MIND_INFILL_CANDIDATES, %rsi
     ja    .Lic_invalid
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $32, %rsp
     movq  %rdi, %rbx
     movq  %rdx, %r12
@@ -89,11 +87,7 @@ ouro_infill_candidates:
     movq  $-1, %rdx
     cmovzq %rdx, %rax
     addq  $32, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 .Lic_invalid:
     movq  $-1, %rax

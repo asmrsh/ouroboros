@@ -1,6 +1,8 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "asmr-reuse/gas-macros/gas_ascii_len.inc"
 .include "include/openresponses/include/openresponses/openresponses.inc"
 .include "include/ouroboros/mind-state.inc"
@@ -162,9 +164,7 @@ or_app_u64:
 
 # or_send_all(rdi=socket, rsi=buf, rdx=len)
 or_send_all:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -187,9 +187,7 @@ or_send_all:
     subq  %rax, %r14
     jmp   .Lowa_l
 .Lowa_d:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # =============================================================================
@@ -197,8 +195,7 @@ or_send_all:
 # =============================================================================
 .globl ouro_http_init
 ouro_http_init:
-    pushq %rbx
-    pushq %r12
+    gas_push rbx, r12
     subq  $24, %rsp             # [0..15]=sockaddr_in, [16..19]=optval
     movq  %rdi, %r12            # port
     movq  $-1, ou_http_fd(%rip)
@@ -276,8 +273,7 @@ ouro_http_init:
     movq  $-1, %rax
 .Lohi_done:
     addq  $24, %rsp
-    popq  %r12
-    popq  %rbx
+    gas_pop r12, rbx
     ret
 
 .globl ouro_http_close
@@ -370,10 +366,7 @@ or_http_length:
 
 # Read the entire bounded request, including bodies split across TCP packets.
 or_read_request:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq $8, %rsp
     movq %rdi, %r12
     leaq ou_http_req(%rip), %r13
@@ -432,10 +425,7 @@ or_read_request:
     xorl %eax, %eax
 .Lorr_return:
     addq $8, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
+    gas_pop r15, r14, r13, r12
     ret
 .Lorr_read:
     movl $SYS_READ, %eax
@@ -522,10 +512,7 @@ or_reply_limit:
 
 # Map Ouroboros commands and model output to a generic response descriptor.
 or_build_openresponses_json:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     subq $24, %rsp
     movq $0, ou_http_external_len(%rip)
     movq $0, ou_http_verify_tool(%rip)
@@ -896,16 +883,12 @@ or_build_openresponses_json:
     call openresponses_encode_custom_tool_response
 .Lobor_return:
     addq $24, %rsp
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # Stream the completed message and the final response as bounded SSE frames.
 or_send_sse:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq $8, %rsp
     movq %rdi, %r12
     leaq ou_http_item(%rip), %rdi
@@ -991,14 +974,12 @@ or_send_sse:
     call or_send_all
 .Losse_done:
     addq $8, %rsp
-    popq %r13
-    popq %r12
+    gas_pop r13, r12
     ret
 
 # Use the live model context when advertising the optional decoder to Codex.
 or_send_models:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq $8, %rsp
     movq %rdi, %r12
     movq ouro_transformer_context_size(%rip), %r13
@@ -1038,8 +1019,7 @@ or_send_models:
     movq %r12, %rdi
     call or_send_all
     addq $8, %rsp
-    popq %r13
-    popq %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -1065,9 +1045,7 @@ ouro_http_wait:
 # =============================================================================
 .globl ouro_http_poll
 ouro_http_poll:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  ou_http_fd(%rip), %r12
     testq %r12, %r12
     js    .Lohp_done
@@ -1189,9 +1167,7 @@ ouro_http_poll:
     jmp   .Lohp_loop
 
 .Lohp_done:
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 .section .rodata
