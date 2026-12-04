@@ -1643,9 +1643,7 @@ ouro_jit_compile:
     jmp   .Lojc_loop
 
 .Lojc_fin:
-    movq  %r13, %rdi
-    movq  $0xC3, %rsi           # ret (result is already in %rax!)
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0xC3  # ret (result is already in %rax!)
 
     movq  %r13, %rdi
     call  jit_finalize
