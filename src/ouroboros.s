@@ -1347,36 +1347,24 @@ ouro_jit_compile:
     andl  $255, %eax
     movq  %rax, 16(%rsp)        # imm8
 
-    cmpq  $1, %r15              # MOV: 48 89 ModRM
-    je    .Lojc_mov
-    cmpq  $2, %r15              # XOR: 48 31 ModRM
-    je    .Lojc_xor
-    cmpq  $3, %r15              # AND: 48 21 ModRM
-    je    .Lojc_and
-    cmpq  $4, %r15              # OR:  48 09 ModRM
-    je    .Lojc_or
-    cmpq  $5, %r15              # ADD: 48 01 ModRM
-    je    .Lojc_add
-    cmpq  $6, %r15              # SUB: 48 29 ModRM
-    je    .Lojc_sub
-    cmpq  $7, %r15              # NOT: 48 F7 (D0|dst)
-    je    .Lojc_not
-    cmpq  $8, %r15              # SHL: 48 C1 (E0|dst) imm
-    je    .Lojc_shl
-    cmpq  $9, %r15              # SHR: 48 C1 (E8|dst) imm
-    je    .Lojc_shr
-    cmpq  $10, %r15             # XOR_IMM: 48 81 (F0|dst) imm32
-    je    .Lojc_xori
-    cmpq  $11, %r15             # ADD_IMM: 48 81 (C0|dst) imm32
-    je    .Lojc_addi
-    cmpq  $12, %r15             # ROR: 48 C1 (C8|dst) imm
-    je    .Lojc_ror
-    cmpq  $13, %r15             # MUL: 48 0F AF (C0|dst<<3|src)
-    je    .Lojc_mul
-    cmpq  $14, %r15             # MAX: cmp src,dst (48 39) + cmovb dst,src (48 0F 42)
-    je    .Lojc_max
-    cmpq  $15, %r15             # CAL: native nested call into Archive JIT concept!
-    je    .Lojc_call
+    # Step 1 - MOV: 48 89 ModRM
+    # Step 3 - XOR: 48 31 ModRM
+    # Step 5 - AND: 48 21 ModRM
+    gas_je_cases q, %r15, $1, .Lojc_mov, $2, .Lojc_xor, $3, .Lojc_and
+    # Step 1 - OR:  48 09 ModRM
+    # Step 3 - ADD: 48 01 ModRM
+    # Step 5 - SUB: 48 29 ModRM
+    # Step 7 - NOT: 48 F7 (D0|dst)
+    # Step 9 - SHL: 48 C1 (E0|dst) imm
+    # Step 11 - SHR: 48 C1 (E8|dst) imm
+    gas_je_cases q, %r15, $4, .Lojc_or, $5, .Lojc_add, $6, .Lojc_sub, $7, .Lojc_not, $8, .Lojc_shl, $9, .Lojc_shr
+    # Step 1 - XOR_IMM: 48 81 (F0|dst) imm32
+    # Step 3 - ADD_IMM: 48 81 (C0|dst) imm32
+    # Step 5 - ROR: 48 C1 (C8|dst) imm
+    # Step 7 - MUL: 48 0F AF (C0|dst<<3|src)
+    # Step 9 - MAX: cmp src,dst (48 39) + cmovb dst,src (48 0F 42)
+    # Step 11 - CAL: native nested call into Archive JIT concept!
+    gas_je_cases q, %r15, $10, .Lojc_xori, $11, .Lojc_addi, $12, .Lojc_ror, $13, .Lojc_mul, $14, .Lojc_max, $15, .Lojc_call
     jmp   .Lojc_next
 
 .Lojc_mov:
