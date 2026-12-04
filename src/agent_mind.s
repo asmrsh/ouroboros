@@ -30,6 +30,7 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -593,9 +594,7 @@ ouro_mind_step_compiled:
     # Pointer to W_emb[tok_id * MIND_HID]
     movq  0(%rsp), %rax
     imulq $MIND_HID, %rax
-    shlq  $2, %rax
-    leaq  ouro_mind_w_emb(%rip), %r15
-    addq  %rax, %r15            # r15 = &W_emb[tok][0]
+    gas_index_addr ouro_mind_w_emb, $2, %rax, %r15  # r15 = &W_emb[tok][0]
 
     # Compute new h[j] for j = 0..MIND_HID-1
     xorq  %r12, %r12            # j
@@ -3012,9 +3011,7 @@ ouro_mind_print_demo:
     # Print act name (8 chars)
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_mind_act_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ouro_mind_act_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
@@ -3024,9 +3021,7 @@ ouro_mind_print_demo:
     # Print rec name (8 chars)
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_mind_rec_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ouro_mind_rec_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write

@@ -1,6 +1,7 @@
 # src/ouroboros.s — `ouroboros`: Pure x86_64 GAS Self-Modifying Adversarial RL & Bootstrap Engine
 # Powered by `hotplug` (live .text self-modification) + `jit` (W^X native x86_64 codegen). Zero libc.
 
+.include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
@@ -1650,9 +1651,7 @@ ouro_propose:
     call  ouro_rand
     xorq  %rdx, %rdx
     divq  ou_archive_cnt(%rip)
-    shlq  $5, %rdx
-    leaq  ou_archive_gens(%rip), %rsi
-    addq  %rdx, %rsi
+    gas_index_addr ou_archive_gens, $5, %rdx, %rsi
     gas_call_addr ou_prop_cand, ouro_copy_genome
     jmp   .Lopr_mut
 
@@ -1791,9 +1790,7 @@ ouro_solve:
     call  ouro_rand
     xorq  %rdx, %rdx
     divq  ou_archive_cnt(%rip)
-    shlq  $5, %rdx
-    leaq  ou_archive_gens(%rip), %rsi
-    addq  %rdx, %rsi
+    gas_index_addr ou_archive_gens, $5, %rdx, %rsi
 .Losv_cp:
     call  ouro_copy_genome
 
@@ -2235,9 +2232,7 @@ ouro_eval_graph_score:
 
     # Compute targets of archived concept r14 -> ou_cand_targets
     movq  %r14, %rax
-    shlq  $5, %rax
-    leaq  ou_archive_gens(%rip), %r15
-    addq  %rax, %r15
+    gas_index_addr ou_archive_gens, $5, %rax, %r15
     movq  %r15, %rdi
     leaq  ou_cand_targets(%rip), %rsi
     call  ouro_compute_targets
@@ -2415,18 +2410,14 @@ ouro_evolve_graph:
     gas_call_addr ou_meta_g3, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ou_act_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ou_act_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
     gas_call_addr ou_meta_g4, ouro_print
     leaq  ou_graph_genome(%rip), %rax
     movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ou_skip_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ou_skip_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
@@ -2471,9 +2462,7 @@ ouro_basis_promote:
     leaq  ou_basis_depths(%rip), %r8
     movq  %r14, (%r8,%rcx,8)
     movq  %rcx, %rax
-    shlq  $5, %rax
-    leaq  ou_basis_gens(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr ou_basis_gens, $5, %rax, %rdi
     movq  %r12, %rsi
     call  ouro_copy_genome
 
@@ -2909,9 +2898,7 @@ ouro_state_load:
     cmpq  %r14, %rbx
     jae   .Losl_reb_basis_init
     movq  %rbx, %rax
-    shlq  $5, %rax
-    leaq  ou_archive_gens(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr ou_archive_gens, $5, %rax, %rdi
     call  ouro_jit_compile
     gas_test_jz q, %rax, .Losl_reb_basis_init
     leaq  ou_archive_jits(%rip), %rcx
@@ -2929,9 +2916,7 @@ ouro_state_load:
     cmpq  %r13, %rbx
     jae   .Losl_reb_hooks
     movq  %rbx, %rax
-    shlq  $5, %rax
-    leaq  ou_basis_gens(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr ou_basis_gens, $5, %rax, %rdi
     call  ouro_jit_compile
     gas_test_jz q, %rax, .Losl_reb_hooks
     leaq  ou_basis_jits(%rip), %rcx
@@ -3709,9 +3694,7 @@ _start:
     movq  %r13, (%rdx,%rcx,8)
     movq  $0, ou_cur_jit_owned(%rip)    # Archive now owns this JIT page permanently!
     movq  %rcx, %rax
-    shlq  $5, %rax
-    leaq  ou_archive_gens(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr ou_archive_gens, $5, %rax, %rdi
     leaq  ou_solv_best(%rip), %rsi
     call  ouro_copy_genome
     incq  ou_archive_cnt(%rip)
@@ -3778,18 +3761,14 @@ _start:
     gas_call_addr ou_mind_arch_2, ouro_print
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 0(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_mind_act_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ouro_mind_act_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
     gas_call_addr ou_mind_arch_3, ouro_print
     leaq  ouro_mind_arch_genome(%rip), %rax
     movzbl 1(%rax), %eax
-    shlq  $3, %rax
-    leaq  ouro_mind_rec_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr ouro_mind_rec_names, $3, %rax, %rsi
     movq  $1, %rdi
     movq  $8, %rdx
     call  ouro_write
