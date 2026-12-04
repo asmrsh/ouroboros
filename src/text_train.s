@@ -1,4 +1,5 @@
 # Streaming character pretraining for the native recurrent model.
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -1566,11 +1567,7 @@ text_start_line:
     subq  $8, %rsp
     gas_save_args r12, r13
     call  ouro_mind_reset_state
-    movq  $0, text_depth(%rip)
-    movq  $0, text_cursor(%rip)
-    movq  $0, text_prompt_len(%rip)
-    movq  $0, text_evidence_len(%rip)
-    movq  $0, text_infill_col(%rip)
+    gas_clear_qwords text_depth(%rip), text_cursor(%rip), text_prompt_len(%rip), text_evidence_len(%rip), text_infill_col(%rip)
     movq  %r12, %rsi
     xorl  %edi, %edi
     testq %r13, %r13

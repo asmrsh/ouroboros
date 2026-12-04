@@ -1,6 +1,7 @@
 # src/openresponses.s — Native Pure x86_64 GAS OpenResponses (`POST /v1/responses`)
 # The Open Responses JSON codec is provided by the standalone assembly library.
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_pop.inc"
@@ -510,10 +511,7 @@ or_reply_limit:
 or_build_openresponses_json:
     gas_push rbx, r12, r13, r14
     subq $24, %rsp
-    movq $0, ou_http_external_len(%rip)
-    movq $0, ou_http_verify_tool(%rip)
-    movq $0, ou_http_custom_tool(%rip)
-    movq $0, ou_http_incomplete(%rip)
+    gas_clear_qwords ou_http_external_len(%rip), ou_http_verify_tool(%rip), ou_http_custom_tool(%rip), ou_http_incomplete(%rip)
     cmpq $0, ouro_transformer_weights(%rip)
     jne .Lobor_check_limit
     movq ou_http_json(%rip), %rdi

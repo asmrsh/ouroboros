@@ -30,6 +30,7 @@
 #   [7] rec_tail  : recurrent operator for units at and after rec_split
 # =============================================================================
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -527,14 +528,7 @@ ouro_mind_init:
     movb  $0, 5(%rax)
     movb  $0, 6(%rax)
     movb  $0, 7(%rax)
-    movq  $0, ouro_mind_arch_rewrites(%rip)
-    movq  $0, ouro_mind_arch_score(%rip)
-    movq  $0, ouro_mind_updates(%rip)
-    movq  $0, ouro_mind_accuracy(%rip)
-    movq  $0, ou_mind_hook_active(%rip)
-    movq  $0, ou_mind_jit_active(%rip)
-    movq  $0, ou_mind_act_jit_active(%rip)
-    movq  $0, ou_mind_act_fn_ptr(%rip)
+    gas_clear_qwords ouro_mind_arch_rewrites(%rip), ouro_mind_arch_score(%rip), ouro_mind_updates(%rip), ouro_mind_accuracy(%rip), ou_mind_hook_active(%rip), ou_mind_jit_active(%rip), ou_mind_act_jit_active(%rip), ou_mind_act_fn_ptr(%rip)
 
     gas_pop r13, r12, rbx
     ret
