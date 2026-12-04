@@ -3,6 +3,7 @@
 
 .include "asmr-reuse/gas-macros/gas_ascii_len.inc"
 .include "include/ouroboros/mind-state.inc"
+.include "include/ouroboros/jit-emit.inc"
 
 .equ SYS_READ,          0
 .equ SYS_WRITE,         1
@@ -1454,9 +1455,7 @@ ouro_emit_rr:
     movq  %rdx, %r14
     movq  %rcx, %r15
 
-    movq  %r12, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r12, 0x48
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  jit_emit_u8
@@ -1582,12 +1581,7 @@ ouro_jit_compile:
     jmp   .Lojc_next
 
 .Lojc_not:
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xF7, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0xF7
     movq  0(%rsp), %rsi
     orq   $0xD0, %rsi
     movq  %r13, %rdi
@@ -1603,12 +1597,7 @@ ouro_jit_compile:
 .Lojc_ror:
     movq  $0xC8, %r15
 .Lojc_do_sh:
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xC1, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0xC1
     movq  0(%rsp), %rsi
     orq   %r15, %rsi
     movq  %r13, %rdi
@@ -1625,12 +1614,7 @@ ouro_jit_compile:
 .Lojc_addi:
     movq  $0xC0, %r15
 .Lojc_do_imm32:
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x81, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x81
     movq  0(%rsp), %rsi
     orq   %r15, %rsi
     movq  %r13, %rdi
@@ -1641,15 +1625,7 @@ ouro_jit_compile:
     jmp   .Lojc_next
 
 .Lojc_mul:
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x0F, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xAF, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x0F, 0xAF
     movq  0(%rsp), %rsi         # reg = dst
     shlq  $3, %rsi
     orq   8(%rsp), %rsi         # rm = src
@@ -1666,15 +1642,7 @@ ouro_jit_compile:
     movq  8(%rsp), %rcx
     call  ouro_emit_rr
     # cmovbq src, dst (48 0F 42 [11|dst<<3|src])
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x0F, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x42, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x0F, 0x42
     movq  0(%rsp), %rsi
     shlq  $3, %rsi
     orq   8(%rsp), %rsi
@@ -1716,112 +1684,31 @@ ouro_jit_compile:
     pushq %rcx                  # [rsp+0] = dst_disp, [rsp+8] = src_disp
 
     # Emit: 50 51 52 56 48 83 EC 08 (push rax,rcx,rdx,rsi; sub $8,%rsp)
-    movq  %r13, %rdi
-    movq  $0x50, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x51, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x52, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x56, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x83, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xEC, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x08, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x50, 0x51, 0x52, 0x56, 0x48, 0x83, 0xEC, 0x08
 
     # Emit: 48 8B 7C 24 <src_disp>  (movq src_disp(%rsp), %rdi)
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x8B, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x7C, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x24, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x8B, 0x7C, 0x24
     movq  %r13, %rdi
     movq  8(%rsp), %rsi         # src_disp
     call  jit_emit_u8
 
     # Emit: 49 BB <imm64 fn_ptr>  (movabs $fn_ptr, %r11)
-    movq  %r13, %rdi
-    movq  $0x49, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xBB, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x49, 0xBB
     movq  %r13, %rdi
     movq  %r15, %rsi
     call  jit_emit_u64
 
     # Emit: 41 FF D3  (call *%r11)
-    movq  %r13, %rdi
-    movq  $0x41, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xFF, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xD3, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x41, 0xFF, 0xD3
 
     # Emit: 48 89 44 24 <dst_disp>  (movq %rax, dst_disp(%rsp))
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x89, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x44, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x24, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x89, 0x44, 0x24
     movq  %r13, %rdi
     movq  0(%rsp), %rsi         # dst_disp
     call  jit_emit_u8
 
     # Emit: 48 83 C4 08 5E 5A 59 58  (add $8,%rsp; pop rsi,rdx,rcx,rax)
-    movq  %r13, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x83, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0xC4, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x08, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x5E, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x5A, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x59, %rsi
-    call  jit_emit_u8
-    movq  %r13, %rdi
-    movq  $0x58, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r13, 0x48, 0x83, 0xC4, 0x08, 0x5E, 0x5A, 0x59, 0x58
 
     addq  $16, %rsp             # drop saved dst_disp, src_disp
 
@@ -2322,57 +2209,15 @@ ouro_act_jit_compile:
     jz    .Loaj_xor
 
     # Emit: sub $8,%rsp; movabs $basis_fn,%r11; call *%r11; add $8,%rsp; and $127,%eax; ret
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x83, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xEC, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x08, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x49, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBB, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0x83, 0xEC, 0x08, 0x49, 0xBB
     movq  %r14, %rdi
     movq  %r12, %rsi
     call  jit_emit_u64
-    movq  %r14, %rdi
-    movq  $0x41, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xFF, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xD3, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x83, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC4, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x08, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0x25, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x41, 0xFF, 0xD3, 0x48, 0x83, 0xC4, 0x08, 0x25
     movq  %r14, %rdi
     movq  $127, %rsi
     call  jit_emit_u32
-    movq  %r14, %rdi
-    movq  $0xC3, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0xC3
     jmp   .Loaj_fin
 
 .Loaj_relu:
@@ -2443,91 +2288,41 @@ ouro_policy_jit_compile:
     movq  %rax, %r14
 
     # movabs $act_fn_ptr, %rdi (48 BF imm64)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBF, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xBF
     movq  %r14, %rdi
     movq  %r13, %rsi
     call  jit_emit_u64
 
     # movq $skip_kind, %rsi (48 C7 C6 imm32)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC7, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC6, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xC7, 0xC6
     movzbl 1(%r12), %esi
     movq  %r14, %rdi
     call  jit_emit_u32
 
     # movq $l1_shift, %rdx (48 C7 C2 imm32)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC7, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC2, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xC7, 0xC2
     movzbl 2(%r12), %esi
     movq  %r14, %rdi
     call  jit_emit_u32
 
     # movq $l2_shift, %rcx (48 C7 C1 imm32)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC7, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC1, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xC7, 0xC1
     movzbl 3(%r12), %esi
     movq  %r14, %rdi
     call  jit_emit_u32
 
     # movq $bias_base, %r8 (49 C7 C0 imm32)
-    movq  %r14, %rdi
-    movq  $0x49, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC7, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xC0, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x49, 0xC7, 0xC0
     movzbl 4(%r12), %esi
     movq  %r14, %rdi
     call  jit_emit_u32
 
     # movabs $ouro_nn_run_compiled, %r11; jmp *%r11 (49 BB imm64; 41 FF E3)
-    movq  %r14, %rdi
-    movq  $0x49, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBB, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x49, 0xBB
     movq  %r14, %rdi
     leaq  ouro_nn_run_compiled(%rip), %rsi
     call  jit_emit_u64
-    movq  %r14, %rdi
-    movq  $0x41, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xFF, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xE3, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x41, 0xFF, 0xE3
 
     movq  %r14, %rdi
     call  jit_finalize

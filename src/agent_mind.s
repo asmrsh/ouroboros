@@ -31,6 +31,7 @@
 # =============================================================================
 
 .include "include/ouroboros/mind-state.inc"
+.include "include/ouroboros/jit-emit.inc"
 .ifndef OURO_FORCE_SCALAR
 .equ OURO_FORCE_SCALAR, 0
 .endif
@@ -2876,48 +2877,25 @@ ouro_mind_install_arch:
     movq  %rax, %r14            # new wrapper jit_buf
 
     # movabs $ouro_mind_arch_genome, %rsi (48 BE imm64)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBE, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xBE
     movq  %r14, %rdi
     leaq  ouro_mind_arch_genome(%rip), %rsi
     call  jit_emit_u64
 
     # movabs $act_fn_ptr, %rdx (48 BA imm64)
-    movq  %r14, %rdi
-    movq  $0x48, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBA, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x48, 0xBA
     movq  %r14, %rdi
     movq  %r13, %rsi
     call  jit_emit_u64
 
     # movabs $ouro_mind_step_compiled, %r11 (49 BB imm64)
-    movq  %r14, %rdi
-    movq  $0x49, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xBB, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x49, 0xBB
     movq  %r14, %rdi
     leaq  ouro_mind_step_compiled(%rip), %rsi
     call  jit_emit_u64
 
     # jmp *%r11 (41 FF E3)
-    movq  %r14, %rdi
-    movq  $0x41, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xFF, %rsi
-    call  jit_emit_u8
-    movq  %r14, %rdi
-    movq  $0xE3, %rsi
-    call  jit_emit_u8
+    ouro_emit_u8s %r14, 0x41, 0xFF, 0xE3
 
     movq  %r14, %rdi
     call  jit_finalize
