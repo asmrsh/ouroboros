@@ -6,6 +6,20 @@
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
 
+# Search the current JSON byte range in %rdi and %rsi for a named field.
+.macro et_find field
+    leaq  et_\field(%rip), %rdx
+    call  openresponses_find_field
+.endm
+
+# Set the byte range before searching for a named field.
+.macro et_find_in field, begin, end
+    movq  \begin, %rdi
+    movq  \end, %rsi
+    leaq  et_\field(%rip), %rdx
+    call  openresponses_find_field
+.endm
+
 .section .rodata
 et_tools:      .asciz "tools"
 et_choice:     .asciz "tool_choice"
@@ -150,17 +164,13 @@ et_has_exec:
     movq %rdi, %r13
     movq %rdx, (%rsp)
     movq %rcx, 8(%rsp)
-    leaq et_choice(%rip), %rdx
-    call openresponses_find_field
+    et_find choice
     movq %rax, %rdi
     leaq et_none(%rip), %rsi
     movq %r12, %rdx
     call et_string_is
     gas_test_jnz q, %rax, .Leth_no
-    movq %r13, %rdi
-    movq %r12, %rsi
-    leaq et_tools(%rip), %rdx
-    call openresponses_find_field
+    et_find_in tools, %r13, %r12
     gas_test_jz q, %rax, .Leth_no
     cmpb $'[', (%rax)
     jne .Leth_no
@@ -173,19 +183,13 @@ et_has_exec:
     movq %rax, %r13
     movq %rdx, %r14
     movq %rcx, %r15
-    movq %rax, %rdi
-    movq %r14, %rsi
-    leaq et_type(%rip), %rdx
-    call openresponses_find_field
+    et_find_in type, %rax, %r14
     movq %rax, %rdi
     movq %r14, %rdx
     movq 8(%rsp), %rsi
     call et_string_is
     gas_test_jz q, %rax, .Leth_advance
-    movq %r13, %rdi
-    movq %r14, %rsi
-    leaq et_name(%rip), %rdx
-    call openresponses_find_field
+    et_find_in name, %r13, %r14
     movq %rax, %rdi
     movq %r14, %rdx
     movq (%rsp), %rsi
@@ -522,10 +526,7 @@ et_match_call_args:
     subq $256, %rsp
     gas_save_args r12, r13
     movq %rcx, %r14
-    movq %rdx, %rdi
-    movq %rcx, %rsi
-    leaq et_arguments(%rip), %rdx
-    call openresponses_find_field
+    et_find_in arguments, %rdx, %rcx
     gas_test_jz q, %rax, .Letma_no
     cmpb $'"', (%rax)
     jne .Letma_no
@@ -793,8 +794,7 @@ et_plan_turn_items:
     subq $16, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
-    leaq et_input(%rip), %rdx
-    call openresponses_find_field
+    et_find input
     gas_test_jz q, %rax, .Letpti_invalid
     cmpb $'"', (%rax)
     je .Letpti_direct
@@ -809,10 +809,7 @@ et_plan_turn_items:
     movq %rax, %r14
     movq %rdx, %r15
     movq %rcx, (%rsp)
-    movq %rax, %rdi
-    movq %rdx, %rsi
-    leaq et_role(%rip), %rdx
-    call openresponses_find_field
+    et_find_in role, %rax, %rdx
     movq %rax, %rdi
     movq %r15, %rdx
     leaq et_user(%rip), %rsi
@@ -888,8 +885,7 @@ et_decode_call_id:
     subq $8, %rsp
     movq %rsi, %r12
     movq %rdx, %r13
-    leaq et_call_id(%rip), %rdx
-    call openresponses_find_field
+    et_find call_id
     gas_test_jz q, %rax, .Letdci_missing
     movq %rax, %rdi
     movq %r12, %rsi
@@ -963,8 +959,7 @@ et_select_result:
     movq %rcx, %r14
     addq %rdi, %rsi
     movq %rsi, %r12
-    leaq et_input(%rip), %rdx
-    call openresponses_find_field
+    et_find input
     gas_test_jz q, %rax, .Letr_none
     cmpb $'[', (%rax)
     jne .Letr_none
@@ -989,10 +984,7 @@ et_select_result:
     cmpq $0, 0(%rsp)
     je .Letr_none
 
-    movq 16(%rsp), %rdi
-    movq 24(%rsp), %rsi
-    leaq et_type(%rip), %rdx
-    call openresponses_find_field
+    et_find_in type, 16(%rsp), 24(%rsp)
     movq %rax, %rdi
     movq 24(%rsp), %rdx
     leaq et_result(%rip), %rsi
@@ -1004,10 +996,7 @@ et_select_result:
     gas_test_jz q, %rax, .Letr_none
     movq $1, 40(%rsp)
 
-    movq 0(%rsp), %rdi
-    movq 8(%rsp), %rsi
-    leaq et_type(%rip), %rdx
-    call openresponses_find_field
+    et_find_in type, 0(%rsp), 8(%rsp)
     movq %rax, %rdi
     movq 8(%rsp), %rdx
     leaq et_call(%rip), %rsi
@@ -1017,10 +1006,7 @@ et_select_result:
 .Letr_match_call:
     call et_string_is
     gas_test_jz q, %rax, .Letr_none
-    movq 0(%rsp), %rdi
-    movq 8(%rsp), %rsi
-    leaq et_name(%rip), %rdx
-    call openresponses_find_field
+    et_find_in name, 0(%rsp), 8(%rsp)
     movq %rax, %rdi
     movq 8(%rsp), %rdx
     leaq et_exec(%rip), %rsi
@@ -1036,10 +1022,7 @@ et_select_result:
     call et_string_is
     gas_test_jz q, %rax, .Letr_none
 
-    movq 0(%rsp), %rdi
-    movq 8(%rsp), %rsi
-    leaq et_call_id(%rip), %rdx
-    call openresponses_find_field
+    et_find_in call_id, 0(%rsp), 8(%rsp)
     gas_test_jz q, %rax, .Letr_none
     cmpb $'"', (%rax)
     jne .Letr_none
@@ -1050,10 +1033,7 @@ et_select_result:
     gas_test_jz q, %rax, .Letr_none
     subq %r15, %rax
     movq %rax, 32(%rsp)
-    movq 16(%rsp), %rdi
-    movq 24(%rsp), %rsi
-    leaq et_call_id(%rip), %rdx
-    call openresponses_find_field
+    et_find_in call_id, 16(%rsp), 24(%rsp)
     gas_test_jz q, %rax, .Letr_none
     movq %rax, %rsi
     movq 32(%rsp), %rcx
@@ -1064,10 +1044,7 @@ et_select_result:
     movq 32(%rsp), %rcx
     repe cmpsb
     jne .Letr_none
-    movq 16(%rsp), %rdi
-    movq 24(%rsp), %rsi
-    leaq et_output(%rip), %rdx
-    call openresponses_find_field
+    et_find_in output, 16(%rsp), 24(%rsp)
     gas_test_jz q, %rax, .Letr_none
     movq %rax, %rdi
     movq 24(%rsp), %rsi
@@ -1105,10 +1082,7 @@ et_select_result:
 
 .Letr_scan_prior:
     movq %rdi, 56(%rsp)
-    movq 16(%rsp), %rdi
-    movq 24(%rsp), %rsi
-    leaq et_role(%rip), %rdx
-    call openresponses_find_field
+    et_find_in role, 16(%rsp), 24(%rsp)
     movq %rax, %rdi
     movq 24(%rsp), %rdx
     leaq et_user(%rip), %rsi
@@ -1121,10 +1095,7 @@ et_select_result:
 .Letr_maybe_result:
     cmpq $0, 56(%rsp)
     je .Letr_none
-    movq 16(%rsp), %rdi
-    movq 24(%rsp), %rsi
-    leaq et_type(%rip), %rdx
-    call openresponses_find_field
+    et_find_in type, 16(%rsp), 24(%rsp)
     movq %rax, %rdi
     movq 24(%rsp), %rdx
     leaq et_result(%rip), %rsi
@@ -1262,8 +1233,7 @@ ouro_dialogue_prompt:
     movq %rcx, %r14
     xorl %r15d, %r15d
     movq %r12, %rsi
-    leaq et_input(%rip), %rdx
-    call openresponses_find_field
+    et_find input
     gas_test_jz q, %rax, .Letd_none
     cmpb $'[', (%rax)
     jne .Letd_none
@@ -1275,10 +1245,7 @@ ouro_dialogue_prompt:
     movq %rax, 0(%rsp)
     movq %rdx, 8(%rsp)
     movq %rcx, 16(%rsp)
-    movq %rax, %rdi
-    movq %rdx, %rsi
-    leaq et_role(%rip), %rdx
-    call openresponses_find_field
+    et_find_in role, %rax, %rdx
     movq %rax, 24(%rsp)
     movq %rax, %rdi
     movq 8(%rsp), %rdx
@@ -1300,10 +1267,7 @@ ouro_dialogue_prompt:
     leaq et_output_text(%rip), %rax
 .Letd_text:
     movq %rax, 24(%rsp)
-    movq 0(%rsp), %rdi
-    movq 8(%rsp), %rsi
-    leaq et_content(%rip), %rdx
-    call openresponses_find_field
+    et_find_in content, 0(%rsp), 8(%rsp)
     gas_test_jz q, %rax, .Letd_advance
     cmpb $'"', (%rax)
     je .Letd_decode
@@ -1468,19 +1432,13 @@ et_dialogue_part:
     movq %rcx, (%rsp)
     movq %rax, %r14
     movq %rdx, %r15
-    movq %rax, %rdi
-    movq %rdx, %rsi
-    leaq et_type(%rip), %rdx
-    call openresponses_find_field
+    et_find_in type, %rax, %rdx
     movq %rax, %rdi
     movq %r13, %rsi
     movq %r15, %rdx
     call et_string_is
     gas_test_jz q, %rax, .Letp_advance
-    movq %r14, %rdi
-    movq %r15, %rsi
-    leaq et_text(%rip), %rdx
-    call openresponses_find_field
+    et_find_in text, %r14, %r15
     gas_test_jz q, %rax, .Letp_advance
     cmpb $'"', (%rax)
     je .Letp_return

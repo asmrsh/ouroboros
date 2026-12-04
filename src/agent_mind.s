@@ -40,6 +40,7 @@
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
+.include "include/ouroboros/mind-copy.inc"
 .include "include/ouroboros/jit-emit.inc"
 .ifndef OURO_FORCE_SCALAR
 .equ OURO_FORCE_SCALAR, 0
@@ -1461,17 +1462,11 @@ ouro_mind_encode_prompt:
 .Lmep_l:
     cmpq  %r15, %r12
     jne   .Lmep_snapshot
-    leaq  ou_mind_h(%rip), %rsi
-    leaq  ou_mind_previous_user(%rip), %rdi
-    movl  $MIND_HID, %ecx
-    rep movsl
+    mind_copy_words ou_mind_h, ou_mind_previous_user, MIND_HID
 .Lmep_snapshot:
     cmpq  %r14, %r12
     jne   .Lmep_token
-    leaq  ou_mind_h(%rip), %rsi
-    leaq  ou_mind_history(%rip), %rdi
-    movl  $MIND_HID, %ecx
-    rep movsl
+    mind_copy_words ou_mind_h, ou_mind_history, MIND_HID
 .Lmep_token:
     movzbl (%r12), %edi
     gas_test_jz b, %dil, .Lmep_d
@@ -1957,15 +1952,12 @@ ouro_mind_observe_prompt:
 
 # The prompt vector acts as a fixed input during truncated backprop.
 .globl ouro_mind_begin_reply
-ouro_mind_begin_reply:
+ouro_mind_begin_reply: # asmr-api: in: none | clobber: rax, rcx, rdx, rsi, rdi, r8 | ret: rax
     movzbl ouro_mind_arch_genome+MIND_PROMPT_MODE_OFFSET(%rip), %eax
     gas_test_jz l, %eax, .Lmbr_done
     cmpl  $MIND_PROMPT_MEAN, %eax
     je    .Lmbr_mean
-    leaq  ou_mind_h(%rip), %rsi
-    leaq  ou_mind_reply_prompt(%rip), %rdi
-    movl  $MIND_HID, %ecx
-    rep movsl
+    mind_copy_words ou_mind_h, ou_mind_reply_prompt, MIND_HID
 .Lmbr_done:
     ret
 .Lmbr_mean:

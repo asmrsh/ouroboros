@@ -7,6 +7,7 @@
 .include "asmr-reuse/gas-macros/gas_pop.inc"
 .include "asmr-reuse/gas-macros/gas_push.inc"
 .include "include/ouroboros/mind-state.inc"
+.include "include/ouroboros/mind-copy.inc"
 
 .equ TEXT_READ,      0
 .equ TEXT_OPEN,      2
@@ -748,19 +749,13 @@ ouro_reply_arch_search:
     movq  %rax, 16(%rsp)         # original update count
     movzbl ouro_mind_dialogue_enabled(%rip), %eax
     movq  %rax, 24(%rsp)
-    leaq  ouro_mind_dialogue_weights(%rip), %rsi
-    leaq  arch_head_before(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_dialogue_weights, arch_head_before
     cmpl  $2, 80(%rsp)
     jne   .Lras_control
     movabs $ARCH_CORE_UNSUPPORTED, %rcx
     testq %rcx, 0(%rsp)
     jne   .Lras_error
-    leaq  ouro_mind_w_emb(%rip), %rsi
-    leaq  arch_core_before(%rip), %rdi
-    movl  $ARCH_CORE_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_w_emb, arch_core_before, ARCH_CORE_WORDS
     # Match the candidate backend even if the checkpoint has never hotplugged.
     movq  0(%rsp), %rbx
     call  .Lras_open_trial
@@ -884,16 +879,10 @@ ouro_reply_arch_search:
     movq  %rcx, 40(%rsp)
     movq  ouro_mind_updates(%rip), %rax
     movq  %rax, 72(%rsp)
-    leaq  ouro_mind_dialogue_weights(%rip), %rsi
-    leaq  arch_head_best(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_dialogue_weights, arch_head_best
     cmpl  $2, 80(%rsp)
     jne   .Lras_end_trial
-    leaq  ouro_mind_w_emb(%rip), %rsi
-    leaq  arch_core_best(%rip), %rdi
-    movl  $ARCH_CORE_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_w_emb, arch_core_best, ARCH_CORE_WORDS
 .Lras_end_trial:
     call  .Lras_close_trial
     xorl  %r14d, %r14d
@@ -913,16 +902,10 @@ ouro_reply_arch_search:
     movq  %rax, ouro_mind_arch_score(%rip)
     movq  72(%rsp), %rax
     movq  %rax, ouro_mind_updates(%rip)
-    leaq  arch_head_best(%rip), %rsi
-    leaq  ouro_mind_dialogue_weights(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words arch_head_best, ouro_mind_dialogue_weights
     cmpl  $2, 80(%rsp)
     jne   .Lras_installed
-    leaq  arch_core_best(%rip), %rsi
-    leaq  ouro_mind_w_emb(%rip), %rdi
-    movl  $ARCH_CORE_WORDS, %ecx
-    rep movsl
+    mind_copy_words arch_core_best, ouro_mind_w_emb, ARCH_CORE_WORDS
 .Lras_installed:
     movl  $1, %eax
     jmp   .Lras_return
@@ -938,10 +921,7 @@ ouro_reply_arch_search:
     movq  %rdx, ouro_mind_updates(%rip)
     movb  24(%rsp), %dl
     movb  %dl, ouro_mind_dialogue_enabled(%rip)
-    leaq  arch_head_before(%rip), %rsi
-    leaq  ouro_mind_dialogue_weights(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words arch_head_before, ouro_mind_dialogue_weights
 .Lras_return:
     movq  56(%rsp), %rcx
     movq  64(%rsp), %rdx
@@ -985,10 +965,7 @@ ouro_reply_arch_search:
     movq  %rax, ouro_mind_arch_genome(%rip)
     cmpl  $2, 88(%rsp)           # caller's training mode
     jne   .Lras_close_jit
-    leaq  arch_core_before(%rip), %rsi
-    leaq  ouro_mind_w_emb(%rip), %rdi
-    movl  $ARCH_CORE_WORDS, %ecx
-    rep movsl
+    mind_copy_words arch_core_before, ouro_mind_w_emb, ARCH_CORE_WORDS
 .Lras_close_jit:
     movq  %r14, %rdi
     jmp   jit_destroy
@@ -1207,10 +1184,7 @@ ouro_infill_learn_verified:
     movq  %rax, (%rsp)
     movq  ouro_mind_updates(%rip), %rax
     movq  %rax, 16(%rsp)
-    leaq  ouro_mind_dialogue_weights(%rip), %rsi
-    leaq  infill_readout_before(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_dialogue_weights, infill_readout_before
     leaq  text_head_fraction+MIND_HEAD_BYTES(%rip), %rsi
     leaq  infill_fraction_before(%rip), %rdi
     movl  $MIND_HEAD_WORDS, %ecx
@@ -1252,10 +1226,7 @@ ouro_infill_learn_verified:
     decq  %r15
     jnz   .Lilv_epoch
 .Lilv_restore:
-    leaq  infill_readout_before(%rip), %rsi
-    leaq  ouro_mind_dialogue_weights(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words infill_readout_before, ouro_mind_dialogue_weights
     leaq  infill_fraction_before(%rip), %rsi
     leaq  text_head_fraction+MIND_HEAD_BYTES(%rip), %rdi
     movl  $MIND_HEAD_WORDS, %ecx
@@ -1296,10 +1267,7 @@ ouro_infill_learn_verified:
 .Lilv_try_smaller:
     cmpq  $0, 24(%rsp)
     jne   .Lilv_blend_next
-    leaq  ouro_mind_dialogue_weights(%rip), %rsi
-    leaq  infill_readout_trial(%rip), %rdi
-    movl  $MIND_HEAD_WORDS, %ecx
-    rep movsl
+    mind_copy_words ouro_mind_dialogue_weights, infill_readout_trial
 .Lilv_blend_next:
     cmpq  $0, ouro_stop_requested(%rip)
     jne   .Lilv_restore
