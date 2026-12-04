@@ -4,12 +4,9 @@
 .section .rodata
 et_tools:      .asciz "tools"
 et_choice:     .asciz "tool_choice"
-et_none:       .asciz "none"
-et_type:       .asciz "type"
-et_name:       .asciz "name"
-et_input:      .asciz "input"
-et_output:     .asciz "output"
-et_arguments:  .asciz "arguments"
+.irp name, none, type, name, input, output, arguments
+et_\name: .asciz "\name"
+.endr
 et_success:    .asciz "Process exited with code 0\n"
 et_then_literal: .asciz " then "
 .if OURO_MIND_UTF8
@@ -44,13 +41,9 @@ et_failed_line: .ascii "\n2 (failed). "
 .equ ET_FAILED_LINE_LEN, . - et_failed_line
 et_output_start: .asciz "\nOutput:\n"
 et_final_output: .asciz "\nFinal output:\n"
-et_role: .asciz "role"
-et_user: .asciz "user"
-et_assistant: .asciz "assistant"
-et_content: .asciz "content"
-et_text: .asciz "text"
-et_input_text: .asciz "input_text"
-et_output_text: .asciz "output_text"
+.irp name, role, user, assistant, content, text, input_text, output_text
+et_\name: .asciz "\name"
+.endr
 et_environment: .ascii "<environment_context>"
 .equ ET_ENVIRONMENT_LEN, . - et_environment
 .equ ET_HISTORY_BYTES, 508      # leave room for the 511-byte current input and role
