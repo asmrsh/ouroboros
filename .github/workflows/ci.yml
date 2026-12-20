@@ -9,8 +9,8 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: asmrsh/setup-asmr@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: asmrsh/setup-asmr@354fedaac97ec98f6966ea189d4ca3938333585a # v1.0.0
         with:
           sync: true
       - name: Build & Test
